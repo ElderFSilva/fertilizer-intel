@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import styles from './Ops.module.css'
-import { opsSaveInvoice, opsIssueInvoice, opsUpdateParcel, opsErrorText, num, fmtN, fmtP, fmtQ } from '../../cloudOps.js'
+import { opsSaveInvoice, opsIssueInvoice, opsSetLot, opsErrorText, num, fmtN, fmtP, fmtQ } from '../../cloudOps.js'
 import { PAYMENT_TERMS, INVOICE_PAGE, prefillInvoice, buildInvoiceModel, missingForIssue, renderInvoiceHTML, printInvoice, todayYMD, fmtInvDate } from '../../opsInvoice.js'
 
 // The invoice of one allocated sale: proforma first, commercial once the BL
@@ -20,11 +20,16 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [form, setForm] = useState(starting)
-  // Final quantity lives on the allocated sale (shared with the cargo breakdown), not on the invoice
-  const savedQty = parcel.final_qty != null ? String(parcel.final_qty) : ''
-  const [finalQty, setFinalQty] = useState(savedQty)
-  const [qtyBase, setQtyBase] = useState(savedQty)
-  const liveParcel = { ...parcel, final_qty: num(finalQty) > 0 ? num(finalQty) : null }
+  // Quantity and price of this lot: the same figures the cargo breakdown shows.
+  // Changing them here also updates the trader's sale.
+  const lots = parcels.filter(p => p.sale_id && p.sale_id === parcel.sale_id).length
+  const startQty = String(num(parcel.final_qty) || (lots > 1 ? '' : num(sale?.volume)) || '')
+  const startPrice = String(num(parcel.final_price) || num(saved?.data?.cfr_override) || num(sale?.donePrice) || '')
+  const [finalQty, setFinalQty] = useState(startQty)
+  const [qtyBase, setQtyBase] = useState(startQty)
+  const [finalPrice, setFinalPrice] = useState(startPrice)
+  const [priceBase, setPriceBase] = useState(String(num(parcel.final_price) || num(sale?.donePrice) || ''))
+  const liveParcel = { ...parcel, final_qty: num(finalQty) > 0 ? num(finalQty) : null, final_price: num(finalPrice) > 0 ? num(finalPrice) : null }
   const [baseline, setBaseline] = useState(saved ? starting : null)
   const [previewKind, setPreviewKind] = useState(myIssues.some(i => i.kind === 'proforma') ? 'commercial' : 'proforma')
   const [issueDate, setIssueDate] = useState(todayYMD())
@@ -46,7 +51,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   }, [])
 
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setNote('') }
-  const dirty = !baseline || finalQty !== qtyBase || Object.keys(form).some(k => String(form[k] ?? '') !== String(baseline[k] ?? ''))
+  const dirty = !baseline || finalQty !== qtyBase || finalPrice !== priceBase || Object.keys(form).some(k => String(form[k] ?? '') !== String(baseline[k] ?? ''))
 
   const model = buildInvoiceModel({ kind: previewKind, date: issueDate, shipment, parcel: liveParcel, sale, data: form, settings })
   const previewHtml = useMemo(() => renderInvoiceHTML(model), [JSON.stringify(model)]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -98,9 +103,13 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   const tail = (t, n) => { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length > n ? '…' + x.slice(-n) : x }
 
   async function saveQty() {
-    if (finalQty === qtyBase) return
-    await opsUpdateParcel(parcel.id, { final_qty: finalQty })
-    setQtyBase(finalQty)
+    if (finalQty === qtyBase && finalPrice === priceBase) return
+    const change = {}
+    if (finalQty !== qtyBase && num(finalQty) > 0) change.qty = finalQty
+    if (finalPrice !== priceBase && num(finalPrice) > 0) change.price = finalPrice
+    if (change.qty === undefined && change.price === undefined) return
+    await opsSetLot(parcel.id, change)
+    setQtyBase(finalQty); setPriceBase(finalPrice)
   }
 
   async function save() {
@@ -139,7 +148,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   // An issued invoice no longer matches the sale (trader changed tons/price, or the reference was retyped)
   const last = myIssues[myIssues.length - 1]
   const drift = last && (
-    Number(last.snapshot.quantity) !== (num(finalQty) || num(sale?.volume)) || Number(last.snapshot.cfr) !== (num(form.cfr_override) || num(sale?.donePrice)) ||
+    Number(last.snapshot.quantity) !== num(finalQty) || Number(last.snapshot.cfr) !== num(finalPrice) ||
     (last.snapshot.number || '') !== (parcel.parcel_no || '').trim() || (last.snapshot.vessel || '') !== (shipment.vessel || ''))
 
   if (!ready) {
@@ -162,11 +171,12 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
       <input className={styles.input} placeholder={ph || ''} value={form[key] ?? ''} onChange={e => set(key, e.target.value)} />
     </div>
   )
-  const saleQty = num(sale?.volume), saleCfr = num(sale?.donePrice)
-  const invQty = num(finalQty) || saleQty
-  const cfr = num(form.cfr_override) || saleCfr
+  // As originally sold by the trader (kept on the sale when ops changes the figures)
+  const saleQty = num(sale?.opsOriginal?.volume) || num(sale?.volume), saleCfr = num(sale?.opsOriginal?.donePrice) || num(sale?.donePrice)
+  const invQty = num(finalQty)
+  const cfr = num(finalPrice)
   const fr = num(form.freight)
-  const overridden = (num(finalQty) && num(finalQty) !== saleQty) || (num(form.cfr_override) && num(form.cfr_override) !== saleCfr)
+  const overridden = lots > 1 || num(finalQty) !== saleQty || num(finalPrice) !== saleCfr
 
   return (
     <div className={styles.wrap}>
@@ -187,17 +197,17 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
       <div className={styles.invLayout}>
         <div className={styles.invCol}>
           <div className={styles.card}>
-            <div className={styles.cardTitle}>From the sale · ops sets the final quantity and, if needed, the invoice price</div>
+            <div className={styles.cardTitle}>From the sale · final quantity and price can be changed here</div>
             <div className={styles.grid4}>
               {ro('Client', sale?.client || '—')}
               {ro('Product', sale?.product || '—')}
               <div className={styles.field}>
                 <label className={styles.label}>Final quantity (MT)</label>
-                <input className={styles.input} inputMode="decimal" placeholder={`${fmtQ(saleQty)} (sold)`} value={finalQty} onChange={e => { setFinalQty(e.target.value); setNote('') }} />
+                <input className={styles.input} inputMode="decimal" placeholder="tons" value={finalQty} onChange={e => { setFinalQty(e.target.value); setNote('') }} />
               </div>
               <div className={styles.field}>
-                <label className={styles.label}>Invoice CFR price</label>
-                <input className={styles.input} inputMode="decimal" placeholder={`${fmtP(saleCfr)} (from the sale)`} value={form.cfr_override ?? ''} onChange={e => set('cfr_override', e.target.value)} />
+                <label className={styles.label}>Final CFR price</label>
+                <input className={styles.input} inputMode="decimal" placeholder="USD/t" value={finalPrice} onChange={e => { setFinalPrice(e.target.value); setNote('') }} />
               </div>
               {ro('Discharge port', sale?.port || '—')}
               {ro('Vessel', shipment.vessel)}
@@ -205,8 +215,8 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               {ro('Total USD', fmtP(cfr * invQty))}
             </div>
             {overridden
-              ? <span className={styles.warn}>Sold as {fmtQ(saleQty)} t @ {fmtP(saleCfr)}. The final quantity also shows in the cargo breakdown; the trader's sale is not changed. Clear a field to go back to the sale's figure.</span>
-              : <span className={styles.note}>Leave empty to use the sale's figures ({fmtQ(saleQty)} t @ {fmtP(saleCfr)}). The final quantity is the same one shown in the cargo breakdown.</span>}
+              ? <span className={styles.warn}>Originally sold as {fmtQ(saleQty)} t @ {fmtP(saleCfr)}{lots > 1 ? ` · this is one of ${lots} lots` : ''}. A change to quantity or price here also changes the cargo breakdown and the trader's sale.</span>
+              : <span className={styles.note}>A change to quantity or price here also changes the cargo breakdown and the trader's sale.</span>}
           </div>
 
           <div className={styles.card}>

@@ -5,6 +5,7 @@ import OpsUnallocated from './views/OpsUnallocated.jsx'
 import OpsShipmentDetail from './views/OpsShipmentDetail.jsx'
 import OpsInvoice from './views/OpsInvoice.jsx'
 import OpsInvoiceSettings from './views/OpsInvoiceSettings.jsx'
+import OpsActivity from './views/OpsActivity.jsx'
 import styles from './views/Ops.module.css'
 import { opsLoadAll, breakdownRows } from '../cloudOps.js'
 
@@ -151,6 +152,9 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             onChanged={reload}
             onSettings={() => setView('invsettings')}
           />
+        )}
+        {view === 'activity' && (
+          <OpsActivity shipments={shipments} parcels={parcels} saleById={saleById} profiles={profiles} />
         )}
         {view === 'invsettings' && (
           <OpsInvoiceSettings settings={invoiceSettings} ready={invoicesReady} onChanged={reload} />

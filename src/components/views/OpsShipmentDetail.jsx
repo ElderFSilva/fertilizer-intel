@@ -1,11 +1,12 @@
 import { useState, Fragment } from 'react'
 import styles from './Ops.module.css'
-import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsAddUnsold, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
+import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
 import { exportBreakdownXlsx } from '../../opsExport.js'
 
 // One shipment: the header ops maintains, and the cargo breakdown built live
 // from the sales allocated to it. A sale can be split into lots (one BL each),
-// and unsold volume can be added as a row of its own.
+// and unsold volume can be added as a row of its own. Quantities and prices
+// changed here are written onto the trader's sale by the database.
 export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice }) {
   const initial = { vessel: shipment.vessel || '', laycan: shipment.laycan || '', status: shipment.status || 'open' }
   const [form, setForm] = useState(initial)
@@ -51,21 +52,15 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
   }
 
   async function saveParcel(parcel, field, value) {
-    if (field === 'final_qty') {
+    if (field === 'final_qty' || field === 'final_price') {
+      // Quantity or price typed by ops: saved on the lot and written onto the trader's sale
       const row = rowOf[parcel.id]
       const typed = num(value)
-      let next
-      if (row.unsold || row.lots > 1) {
-        // a lot of a split sale, or unsold volume, always carries its own quantity
-        if (!(typed > 0)) { setError('This row needs a quantity. To drop it, use Remove.'); await onChanged(); return }
-        next = typed
-      } else {
-        // typing the sold quantity, or clearing the cell, means "no change from the sale"
-        next = typed > 0 && typed !== row.saleTons ? typed : null
-      }
-      if (next === (num(parcel.final_qty) > 0 ? num(parcel.final_qty) : null)) return
+      const isQty = field === 'final_qty'
+      if (!(typed > 0)) { setError(isQty ? 'A quantity cannot be empty. To drop the row, use Remove.' : 'A price cannot be empty.'); await onChanged(); return }
+      if (typed === (isQty ? row.tons : row.price)) return
       setError('')
-      try { await opsUpdateParcel(parcel.id, { final_qty: next ?? '' }) } catch (e) { setError(opsErrorText(e, 'Could not save the quantity.')) }
+      try { await opsSetLot(parcel.id, isQty ? { qty: typed } : { price: typed }) } catch (e) { setError(opsErrorText(e, isQty ? 'Could not save the quantity.' : 'Could not save the price.')) }
       await onChanged()
       return
     }
@@ -229,7 +224,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>
           <span>Cargo breakdown · one row per lot (BL)</span>
-          <span className={styles.note}>tons start as sold · type the final (BL) quantity in the Tons column · Split divides a row into lots</span>
+          <span className={styles.note}>type the final tons or price over the sold figure · the change also goes to the trader's sale · Split divides a row into lots</span>
         </h2>
         {rows.length === 0 ? (
           <p className={styles.none}>Nothing on this shipment yet. <button className={styles.linkBtn} onClick={onAllocate}>Allocate sales →</button></p>
@@ -285,7 +280,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         className={`${styles.cell} ${styles.cellQty}`}
                         defaultValue={fmtQ(r.tons)}
                         inputMode="decimal"
-                        title="Final quantity — type the BL quantity when it differs from the sale"
+                        title="Final quantity — a change here also updates the trader's sale"
                         onBlur={e => saveParcel(r.parcel, 'final_qty', e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                       />
@@ -293,7 +288,22 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         ? <div className={styles.soldNote}>lot {r.lotIndex} of {r.lots} · sold {fmtQ(r.saleTons)}</div>
                         : !r.unsold && r.tons !== r.saleTons && <div className={styles.soldNote}>sold {fmtQ(r.saleTons)}</div>}
                     </td>
-                    <td className={`${styles.td} ${styles.r}`}>{r.unsold ? '—' : fmtP(r.price)}</td>
+                    <td className={`${styles.td} ${styles.r}`}>
+                      {r.unsold ? '—' : (
+                        <>
+                          <input
+                            key={`${r.parcel.id}-p-${r.price}`}
+                            className={`${styles.cell} ${styles.cellPrice}`}
+                            defaultValue={fmtP(r.price)}
+                            inputMode="decimal"
+                            title="Final price — a change here also updates the trader's sale"
+                            onBlur={e => saveParcel(r.parcel, 'final_price', e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
+                          />
+                          {r.price !== r.salePrice && <div className={styles.soldNote}>sold {fmtP(r.salePrice)}</div>}
+                        </>
+                      )}
+                    </td>
                     <td className={`${styles.td} ${styles.r}`}>{r.unsold ? '—' : fmtN(r.total)}</td>
                     <td className={`${styles.td} ${styles.dim}`}>{r.sale ? (traderNames[r.sale.trader_id] || 'Trader') : '—'}</td>
                     <td className={styles.td}>

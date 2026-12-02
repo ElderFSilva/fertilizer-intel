@@ -1,6 +1,7 @@
 // ── Invoices (proforma → commercial) for the Operations environment ──
 // Layout and fields follow the desk's shipment workbook (one invoice per sale).
 // Client, product, discharge port and vessel come from the trader's sale.
+// (Quantity and price changed by ops are also written onto that sale.)
 // Quantity is the final quantity ops set for the sale (else the quantity sold);
 // CFR price is the sale's unless ops overrides it on the invoice. The sale itself
 // is never changed. Everything else is filled by ops. An issued invoice is stored
@@ -78,10 +79,10 @@ export function prefillInvoice({ parcel, sale, shipmentParcelIds, invoices, sale
 export function buildInvoiceModel({ kind, date, shipment, parcel, sale, data, settings }) {
   const s = settings || {}
   // Quantity = the final quantity ops set for this sale (the same figure the cargo
-  // breakdown shows), else the quantity sold. Price = the sale's, unless ops
-  // overrides it on this invoice.
+  // breakdown shows), else the quantity sold. Price = the final price ops set for the
+  // lot (also shown in the breakdown), else the price on the sale.
   const quantity = num(parcel.final_qty) || num(sale?.volume)
-  const cfr = num(data.cfr_override) || num(sale?.donePrice)
+  const cfr = num(parcel.final_price) || num(data.cfr_override) || num(sale?.donePrice)
   const freight = num(data.freight)
   const r2 = n => Math.round(n * 100) / 100
   const fob = r2(cfr - freight)

@@ -166,10 +166,27 @@ export async function opsUpdateParcel(id, patch) {
   const clean = {}
   if (patch.parcel_no !== undefined) clean.parcel_no = String(patch.parcel_no || '').trim() || null
   if (patch.load_port !== undefined) clean.load_port = (patch.load_port || '').trim() || null
-  // Final (BL) quantity set by ops; empty = use the quantity sold
-  if (patch.final_qty !== undefined) clean.final_qty = num(patch.final_qty) > 0 ? num(patch.final_qty) : null
   const { error } = await supabase.from('shipment_parcels').update(clean).eq('id', id)
   if (error) throw error
+}
+
+// Ops sets the final quantity and/or price of one lot. The database writes the
+// change onto the trader's sale too (a split sale gets the sum of its lots and
+// their volume-weighted price) and records who did it.
+export async function opsSetLot(parcelId, { qty, price } = {}) {
+  const { error } = await supabase.rpc('ops_set_lot', {
+    p_parcel: parcelId,
+    p_qty: qty === undefined ? null : num(qty),
+    p_price: price === undefined ? null : num(price),
+  })
+  if (error) throw error
+}
+
+// Activity log: who changed what in Operations (written by the database itself)
+export async function opsLoadAudit(limit = 400) {
+  const { data, error } = await supabase.from('ops_audit').select('*').order('id', { ascending: false }).limit(limit)
+  if (error) throw error
+  return data || []
 }
 
 // Splits one lot off a row: the new lot gets newQty and its own reference, the
@@ -203,6 +220,8 @@ export function opsErrorText(e, fallback) {
   if (/ops_invoice_issues/.test(m) && /violates foreign key/.test(m)) return 'This sale has an issued invoice, so it stays on this vessel.'
   if (/violates foreign key/.test(m) && /shipment_parcels/.test(m)) return 'This shipment still has sales on it. Remove them first.'
   if (/unsold_|ops_split_parcel|null value in column "sale_id"|schema cache/.test(m)) return 'Lots and unsold volume are not set up in the database yet (run 7-operations-lots-unsold.sql).'
+  if (/ops_set_lot|ops_audit|final_price/.test(m)) return 'This is not set up in the database yet (run 9-operations-writeback-audit.sql).'
+  if (/must be above zero/.test(m)) return 'Quantity and price must be above zero.'
   if (/final_qty/.test(m)) return 'Final quantities are not set up in the database yet (run 6-operations-final-quantity.sql).'
   if (/permission denied|row-level security|not allowed/i.test(m)) return 'This login has no access to Operations.'
   return fallback || 'Could not save to the cloud.'
@@ -224,9 +243,11 @@ export const saleDateOf = s => s.date || (s.created_at ? String(s.created_at).sl
 
 // One breakdown row per lot on the vessel. A lot is normally a whole sale; a sale
 // split into several BLs has one row per lot; a row with no sale is unsold volume.
-// Client, product, price and discharge port are read live from the trader's sale.
-// Tons are the sale's too, until ops sets the final quantity (the sale itself is
-// never changed). Lots of a split sale and unsold rows always carry their own tons.
+// Client, product and discharge port are read live from the trader's sale.
+// Quantity and price: when ops changes them, the change is written onto the
+// trader's sale as well (the figures as originally sold are kept on the sale as
+// opsOriginal). A whole sale reads its figures from the sale; lots of a split
+// sale and unsold rows carry their own.
 export function breakdownRows(shipment, parcels, saleById) {
   const sorted = [...parcels].sort(byParcelNo)
   const lotsOf = {}
@@ -237,18 +258,22 @@ export function breakdownRows(shipment, parcels, saleById) {
     const s = unsold ? null : (saleById[p.sale_id] || null)
     const lots = unsold ? 1 : lotsOf[p.sale_id]
     const lotIndex = unsold ? 1 : (seen[p.sale_id] = (seen[p.sale_id] || 0) + 1)
-    const saleTons = s ? num(s.volume) : 0
+    const curTons = s ? num(s.volume) : 0
+    const curPrice = s ? num(s.donePrice) : 0
+    // As originally sold by the trader, before any change by ops
+    const saleTons = num(s?.opsOriginal?.volume) || curTons
+    const salePrice = num(s?.opsOriginal?.donePrice) || curPrice
     const own = num(p.final_qty) > 0 ? num(p.final_qty) : 0
-    const tons = unsold || lots > 1 ? own : (own || saleTons)
-    const price = s ? num(s.donePrice) : 0
+    const tons = unsold || lots > 1 ? own : (own || curTons)
+    const price = unsold ? 0 : (num(p.final_price) > 0 ? num(p.final_price) : curPrice)
     return {
-      parcel: p, sale: s, unsold, lots, lotIndex, saleTons,
+      parcel: p, sale: s, unsold, lots, lotIndex, saleTons, salePrice,
       lgRef: (p.parcel_no || '').trim(),
       client: unsold ? 'Unsold' : s ? (s.client || '—') : '(sale not found)',
       loadPort: p.load_port || '',
       port: unsold ? (p.unsold_port || '') : (s?.port || ''),
       product: unsold ? (p.unsold_product || '') : (s?.product || ''),
-      // soldTons: the sale's quantity, counted once per sale (on its first lot)
+      // soldTons: the quantity originally sold, counted once per sale (on its first lot)
       tons, soldTons: lotIndex === 1 ? saleTons : 0, price, total: tons * price,
     }
   })
