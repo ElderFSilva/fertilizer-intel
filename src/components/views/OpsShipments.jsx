@@ -135,7 +135,7 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
                   <th className={styles.th}>Laycan</th>
                   <th className={styles.th}>Load</th>
                   <th className={styles.th}>Discharge</th>
-                  <th className={`${styles.th} ${styles.r}`}>Sales</th>
+                  <th className={`${styles.th} ${styles.r}`}>Lots</th>
                   <th className={`${styles.th} ${styles.r}`}>Tons</th>
                   <th className={`${styles.th} ${styles.r}`}>USD</th>
                   <th className={styles.th}>Status</th>

@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, Fragment } from 'react'
 import styles from './Ops.module.css'
-import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
+import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsAddUnsold, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
 import { exportBreakdownXlsx } from '../../opsExport.js'
 
 // One shipment: the header ops maintains, and the cargo breakdown built live
-// from the sales allocated to it.
+// from the sales allocated to it. A sale can be split into lots (one BL each),
+// and unsold volume can be added as a row of its own.
 export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice }) {
   const initial = { vessel: shipment.vessel || '', laycan: shipment.laycan || '', status: shipment.status || 'open' }
   const [form, setForm] = useState(initial)
@@ -13,12 +14,17 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
   const [saved, setSaved] = useState('')
   const [confirmRemove, setConfirmRemove] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [split, setSplit] = useState(null)        // { id, qty, ref } while a row is being split
+  const [unsold, setUnsold] = useState(null)      // the "add unsold volume" form while open
 
   const dirty = Object.keys(initial).some(k => form[k] !== initial[k])
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setSaved('') }
 
-  const soldOf = {}
-  rows.forEach(r => { soldOf[r.parcel.id] = r.soldTons })
+  const rowOf = {}
+  rows.forEach(r => { rowOf[r.parcel.id] = r })
+  const nSales = new Set(rows.filter(r => !r.unsold).map(r => r.parcel.sale_id)).size
+  const unsoldTons = rows.filter(r => r.unsold).reduce((a, r) => a + r.tons, 0)
+  const productNames = [...new Set(rows.map(r => r.product).filter(Boolean))]
   const totTons = rows.reduce((a, r) => a + r.tons, 0)
   const totSold = rows.reduce((a, r) => a + r.soldTons, 0)
   const totUsd = rows.reduce((a, r) => a + r.total, 0)
@@ -34,8 +40,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
       const patch = {}
       Object.keys(initial).forEach(k => { if (form[k] !== initial[k]) patch[k] = form[k] })
       await opsUpdateShipment(shipment.id, patch)
-      setSaved(patch.vessel !== undefined && rows.length
-        ? `✓ Saved. Vessel name updated on ${rows.length} sale${rows.length !== 1 ? 's' : ''} in the traders' Sales Log.`
+      setSaved(patch.vessel !== undefined && nSales
+        ? `✓ Saved. Vessel name updated on ${nSales} sale${nSales !== 1 ? 's' : ''} in the traders' Sales Log.`
         : '✓ Saved.')
       await onChanged()
     } catch (e) {
@@ -46,9 +52,17 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
 
   async function saveParcel(parcel, field, value) {
     if (field === 'final_qty') {
-      // typing the sold quantity, or clearing the cell, means "no change from the sale"
-      const typed = num(value), sold = num(soldOf[parcel.id])
-      const next = typed > 0 && typed !== sold ? typed : null
+      const row = rowOf[parcel.id]
+      const typed = num(value)
+      let next
+      if (row.unsold || row.lots > 1) {
+        // a lot of a split sale, or unsold volume, always carries its own quantity
+        if (!(typed > 0)) { setError('This row needs a quantity. To drop it, use Remove.'); await onChanged(); return }
+        next = typed
+      } else {
+        // typing the sold quantity, or clearing the cell, means "no change from the sale"
+        next = typed > 0 && typed !== row.saleTons ? typed : null
+      }
       if (next === (num(parcel.final_qty) > 0 ? num(parcel.final_qty) : null)) return
       setError('')
       try { await opsUpdateParcel(parcel.id, { final_qty: next ?? '' }) } catch (e) { setError(opsErrorText(e, 'Could not save the quantity.')) }
@@ -78,6 +92,32 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
     await onChanged()
   }
 
+  async function doSplit() {
+    const row = rowOf[split.id]
+    const qty = num(split.qty)
+    if (!(qty > 0)) { setError('Type the quantity of the new lot.'); return }
+    if (qty >= row.tons) { setError(`The new lot must be smaller than this row (${fmtQ(row.tons)} t).`); return }
+    setBusy(true); setError('')
+    try {
+      await opsSplitParcel(row.parcel.id, qty, Math.round((row.tons - qty) * 1000) / 1000, split.ref)
+      setSplit(null)
+    } catch (e) { setError(opsErrorText(e, 'Could not split the row.')) }
+    await onChanged()
+    setBusy(false)
+  }
+
+  async function addUnsold() {
+    if (!unsold.product.trim()) { setError('Type the product of the unsold volume.'); return }
+    if (!(num(unsold.tons) > 0)) { setError('Type the unsold quantity in tons.'); return }
+    setBusy(true); setError('')
+    try {
+      await opsAddUnsold(shipment.id, unsold)
+      setUnsold(null)
+    } catch (e) { setError(opsErrorText(e, 'Could not add the unsold volume.')) }
+    await onChanged()
+    setBusy(false)
+  }
+
   async function deleteShipment() {
     setBusy(true); setError('')
     try {
@@ -96,10 +136,11 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
         <div>
           <div className={styles.crumb}><button className={styles.linkBtn} onClick={onBack}>Operations › Shipments</button> › {shipment.vessel}</div>
           <h1 className={styles.title}>{shipment.vessel}{isTBN(shipment.vessel) && <span className={`${styles.pill} ${styles.pillTbn}`} style={{ verticalAlign: 'middle' }}>TBN</span>}</h1>
-          <p className={styles.sub}>{shipment.laycan ? `Laycan ${shipment.laycan} · ` : ''}{ports.join(' – ') || 'No discharge port yet'} · {rows.length} sale{rows.length !== 1 ? 's' : ''} · {fmtN(totTons)} t · USD {fmtN(totUsd)}</p>
+          <p className={styles.sub}>{shipment.laycan ? `Laycan ${shipment.laycan} · ` : ''}{ports.join(' – ') || 'No discharge port yet'} · {rows.length} lot{rows.length !== 1 ? 's' : ''} · {fmtN(totTons)} t · USD {fmtN(totUsd)}</p>
         </div>
         <div className={styles.headerBtns}>
           <button className={styles.ghost} onClick={() => exportBreakdownXlsx(shipment, rows)} disabled={!rows.length}>Export breakdown</button>
+          <button className={styles.ghost} onClick={() => { setUnsold({ product: '', tons: '', load_port: loads.length === 1 ? loads[0] : '', port: ports.length === 1 ? ports[0] : '', ref: '' }); setError('') }}>+ Add unsold volume</button>
           <button className={styles.ghost} onClick={onAllocate}>+ Allocate sales</button>
         </div>
       </header>
@@ -151,13 +192,47 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
         </div>
       </div>
 
+      {unsold && (
+        <div className={styles.card}>
+          <div className={styles.cardTitle}>Add unsold volume to {shipment.vessel}</div>
+          <div className={styles.grid5}>
+            <div className={styles.field}>
+              <label className={styles.label}>Product *</label>
+              <input className={styles.input} list="ops-unsold-products" placeholder="e.g. Amsul GR" value={unsold.product} onChange={e => setUnsold(u => ({ ...u, product: e.target.value }))} autoFocus />
+              <datalist id="ops-unsold-products">{productNames.map(p => <option key={p} value={p} />)}</datalist>
+            </div>
+            <div className={styles.field}>
+              <label className={styles.label}>Tons *</label>
+              <input className={styles.input} inputMode="decimal" placeholder="e.g. 3000" value={unsold.tons} onChange={e => setUnsold(u => ({ ...u, tons: e.target.value }))} />
+            </div>
+            <div className={styles.field}>
+              <label className={styles.label}>Load port</label>
+              <input className={styles.input} value={unsold.load_port} onChange={e => setUnsold(u => ({ ...u, load_port: e.target.value }))} />
+            </div>
+            <div className={styles.field}>
+              <label className={styles.label}>Discharge port</label>
+              <input className={styles.input} value={unsold.port} onChange={e => setUnsold(u => ({ ...u, port: e.target.value }))} />
+            </div>
+            <div className={styles.field}>
+              <label className={styles.label}>Reference</label>
+              <input className={styles.input} placeholder="optional" value={unsold.ref} onChange={e => setUnsold(u => ({ ...u, ref: e.target.value }))} />
+            </div>
+          </div>
+          <div className={styles.formRow}>
+            <button className={styles.btn} onClick={addUnsold} disabled={busy}>{busy ? 'Saving…' : 'Add to the vessel'}</button>
+            <button className={styles.ghost} onClick={() => { setUnsold(null); setError('') }} disabled={busy}>Cancel</button>
+            {error && <span className={styles.error}>{error}</span>}
+          </div>
+        </div>
+      )}
+
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>
-          <span>Cargo breakdown · one row per allocated sale</span>
-          <span className={styles.note}>tons start as sold · type the final (BL) quantity in the Tons column when it differs</span>
+          <span>Cargo breakdown · one row per lot (BL)</span>
+          <span className={styles.note}>tons start as sold · type the final (BL) quantity in the Tons column · Split divides a row into lots</span>
         </h2>
         {rows.length === 0 ? (
-          <p className={styles.none}>No sales on this shipment yet. <button className={styles.linkBtn} onClick={onAllocate}>Allocate sales →</button></p>
+          <p className={styles.none}>Nothing on this shipment yet. <button className={styles.linkBtn} onClick={onAllocate}>Allocate sales →</button></p>
         ) : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -178,15 +253,16 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
               </thead>
               <tbody>
                 {rows.map(r => (
-                  <tr key={r.parcel.id} className={styles.tr}>
-                    <td className={styles.td} style={{ fontWeight: 700 }}>{r.client}</td>
+                  <Fragment key={r.parcel.id}>
+                  <tr className={styles.tr}>
+                    <td className={styles.td} style={{ fontWeight: 700 }}>{r.unsold ? <span className={`${styles.pill} ${styles.pillTbn}`} style={{ marginLeft: 0 }}>UNSOLD</span> : r.client}</td>
                     <td className={styles.td}>
                       <input
                         key={`${r.parcel.id}-no-${r.parcel.parcel_no || ''}`}
                         className={`${styles.cell} ${styles.cellNo}`}
                         defaultValue={r.parcel.parcel_no || ''}
                         placeholder="type reference"
-                        title="This sale's reference — type to change"
+                        title="This lot's reference — type to change"
                         onBlur={e => saveParcel(r.parcel, 'parcel_no', e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                       />
@@ -213,13 +289,15 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         onBlur={e => saveParcel(r.parcel, 'final_qty', e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                       />
-                      {r.tons !== r.soldTons && <div className={styles.soldNote}>sold {fmtQ(r.soldTons)}</div>}
+                      {r.lots > 1
+                        ? <div className={styles.soldNote}>lot {r.lotIndex} of {r.lots} · sold {fmtQ(r.saleTons)}</div>
+                        : !r.unsold && r.tons !== r.saleTons && <div className={styles.soldNote}>sold {fmtQ(r.saleTons)}</div>}
                     </td>
-                    <td className={`${styles.td} ${styles.r}`}>{fmtP(r.price)}</td>
-                    <td className={`${styles.td} ${styles.r}`}>{fmtN(r.total)}</td>
+                    <td className={`${styles.td} ${styles.r}`}>{r.unsold ? '—' : fmtP(r.price)}</td>
+                    <td className={`${styles.td} ${styles.r}`}>{r.unsold ? '—' : fmtN(r.total)}</td>
                     <td className={`${styles.td} ${styles.dim}`}>{r.sale ? (traderNames[r.sale.trader_id] || 'Trader') : '—'}</td>
                     <td className={styles.td}>
-                      {(() => {
+                      {!r.unsold && (() => {
                         const st = invoiceStage(r.parcel.id, invoices, issues)
                         return (
                           <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
@@ -230,9 +308,10 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       })()}
                     </td>
                     <td className={styles.td}>
+                      <button className={styles.small} style={{ marginRight: 6 }} title="Split this row into two lots, each with its own reference and BL" onClick={() => { setSplit({ id: r.parcel.id, qty: '', ref: '' }); setError('') }}>Split</button>
                       <button
                         className={`${styles.small} ${styles.danger} ${confirmRemove === r.parcel.id ? styles.dangerOn : ''}`}
-                        title="Send this sale back to Unallocated. The sale itself is not deleted."
+                        title={r.unsold ? 'Remove this unsold volume from the vessel.' : r.lots > 1 ? 'Remove this lot. The other lots of the sale stay.' : 'Send this sale back to Unallocated. The sale itself is not deleted.'}
                         onClick={() => (confirmRemove === r.parcel.id ? remove(r.parcel) : setConfirmRemove(r.parcel.id))}
                         onBlur={() => setConfirmRemove(null)}
                       >
@@ -240,10 +319,27 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       </button>
                     </td>
                   </tr>
+                  {split?.id === r.parcel.id && (
+                    <tr className={styles.tr}>
+                      <td className={styles.td} colSpan={11}>
+                        <div className={styles.splitBar}>
+                          <span>Split {r.unsold ? 'unsold volume' : r.client} · {fmtQ(r.tons)} t → new lot of</span>
+                          <input className={`${styles.input} ${styles.splitInput}`} inputMode="decimal" placeholder="tons" autoFocus value={split.qty} onChange={e => setSplit(s => ({ ...s, qty: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') doSplit() }} />
+                          <span>reference</span>
+                          <input className={`${styles.input} ${styles.splitRef}`} placeholder="e.g. LG261101-5" value={split.ref} onChange={e => setSplit(s => ({ ...s, ref: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') doSplit() }} />
+                          <span className={styles.dim}>this row keeps {num(split.qty) > 0 && num(split.qty) < r.tons ? fmtQ(r.tons - num(split.qty)) : '…'} t</span>
+                          <button className={styles.btn} onClick={doSplit} disabled={busy}>Split</button>
+                          <button className={styles.ghost} onClick={() => { setSplit(null); setError('') }} disabled={busy}>Cancel</button>
+                          {error && <span className={styles.error}>{error}</span>}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
                 <tr>
-                  <td className={`${styles.td} ${styles.tot}`} colSpan={5}>TOTAL · {rows.length} sale{rows.length !== 1 ? 's' : ''}</td>
-                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtQ(totTons)}{totTons !== totSold && <div className={styles.soldNote}>sold {fmtQ(totSold)}</div>}</td>
+                  <td className={`${styles.td} ${styles.tot}`} colSpan={5}>TOTAL · {rows.length} lot{rows.length !== 1 ? 's' : ''}{unsoldTons > 0 ? ` · of which unsold ${fmtQ(unsoldTons)} t` : ''}</td>
+                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtQ(totTons)}{totTons - unsoldTons !== totSold && <div className={styles.soldNote}>sold {fmtQ(totSold)}</div>}</td>
                   <td className={`${styles.td} ${styles.tot}`}></td>
                   <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtN(totUsd)}</td>
                   <td className={`${styles.td} ${styles.tot}`} colSpan={3}></td>

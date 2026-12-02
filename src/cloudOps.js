@@ -172,6 +172,23 @@ export async function opsUpdateParcel(id, patch) {
   if (error) throw error
 }
 
+// Splits one lot off a row: the new lot gets newQty and its own reference, the
+// original row keeps `remaining`. Done in one database step.
+export async function opsSplitParcel(parcelId, newQty, remaining, ref) {
+  const { error } = await supabase.rpc('ops_split_parcel', { p_parcel: parcelId, p_new_qty: newQty, p_remaining: remaining, p_ref: ref || '' })
+  if (error) throw error
+}
+
+// Unsold volume on the vessel: a row with no sale behind it.
+export async function opsAddUnsold(shipmentId, { product, tons, load_port, port, ref }) {
+  const { error } = await supabase.from('shipment_parcels').insert({
+    shipment_id: shipmentId, sale_id: null,
+    parcel_no: String(ref || '').trim() || null, load_port: (load_port || '').trim() || null,
+    final_qty: num(tons), unsold_product: (product || '').trim(), unsold_port: (port || '').trim() || null,
+  })
+  if (error) throw error
+}
+
 // Back to "unallocated". The sale itself is left exactly as it is.
 export async function opsUnallocate(parcelId) {
   const { error } = await supabase.from('shipment_parcels').delete().eq('id', parcelId)
@@ -185,6 +202,7 @@ export function opsErrorText(e, fallback) {
   if (/shipment_parcels_sale_id_key/.test(m)) return 'One of these sales is already allocated to a shipment. Reload and try again.'
   if (/ops_invoice_issues/.test(m) && /violates foreign key/.test(m)) return 'This sale has an issued invoice, so it stays on this vessel.'
   if (/violates foreign key/.test(m) && /shipment_parcels/.test(m)) return 'This shipment still has sales on it. Remove them first.'
+  if (/unsold_|ops_split_parcel|null value in column "sale_id"|schema cache/.test(m)) return 'Lots and unsold volume are not set up in the database yet (run 7-operations-lots-unsold.sql).'
   if (/final_qty/.test(m)) return 'Final quantities are not set up in the database yet (run 6-operations-final-quantity.sql).'
   if (/permission denied|row-level security|not allowed/i.test(m)) return 'This login has no access to Operations.'
   return fallback || 'Could not save to the cloud.'
@@ -204,24 +222,34 @@ export function fmtSaleDate(d) {
 
 export const saleDateOf = s => s.date || (s.created_at ? String(s.created_at).slice(0, 10) : '')
 
-// One breakdown row per allocated sale. Client, product, price and discharge
-// port are read live from the trader's sale. Tons are the sale's too, until ops
-// sets the final quantity for that sale (the sale itself is never changed).
+// One breakdown row per lot on the vessel. A lot is normally a whole sale; a sale
+// split into several BLs has one row per lot; a row with no sale is unsold volume.
+// Client, product, price and discharge port are read live from the trader's sale.
+// Tons are the sale's too, until ops sets the final quantity (the sale itself is
+// never changed). Lots of a split sale and unsold rows always carry their own tons.
 export function breakdownRows(shipment, parcels, saleById) {
-  return [...parcels].sort(byParcelNo).map(p => {
-    const s = saleById[p.sale_id] || null
-    // Tons = the final quantity ops set for this sale, else the quantity sold
-    const soldTons = s ? num(s.volume) : 0
-    const tons = num(p.final_qty) > 0 ? num(p.final_qty) : soldTons
+  const sorted = [...parcels].sort(byParcelNo)
+  const lotsOf = {}
+  sorted.forEach(p => { if (p.sale_id) lotsOf[p.sale_id] = (lotsOf[p.sale_id] || 0) + 1 })
+  const seen = {}
+  return sorted.map(p => {
+    const unsold = !p.sale_id
+    const s = unsold ? null : (saleById[p.sale_id] || null)
+    const lots = unsold ? 1 : lotsOf[p.sale_id]
+    const lotIndex = unsold ? 1 : (seen[p.sale_id] = (seen[p.sale_id] || 0) + 1)
+    const saleTons = s ? num(s.volume) : 0
+    const own = num(p.final_qty) > 0 ? num(p.final_qty) : 0
+    const tons = unsold || lots > 1 ? own : (own || saleTons)
     const price = s ? num(s.donePrice) : 0
     return {
-      parcel: p, sale: s,
+      parcel: p, sale: s, unsold, lots, lotIndex, saleTons,
       lgRef: (p.parcel_no || '').trim(),
-      client: s ? (s.client || '—') : '(sale not found)',
+      client: unsold ? 'Unsold' : s ? (s.client || '—') : '(sale not found)',
       loadPort: p.load_port || '',
-      port: s?.port || '',
-      product: s?.product || '',
-      tons, soldTons, price, total: tons * price,
+      port: unsold ? (p.unsold_port || '') : (s?.port || ''),
+      product: unsold ? (p.unsold_product || '') : (s?.product || ''),
+      // soldTons: the sale's quantity, counted once per sale (on its first lot)
+      tons, soldTons: lotIndex === 1 ? saleTons : 0, price, total: tons * price,
     }
   })
 }
