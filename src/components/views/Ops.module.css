@@ -163,7 +163,7 @@
 }
 .textarea:focus { border-color: var(--accent); }
 .previewBox { width: 100%; overflow: hidden; border: 1px solid var(--border2); border-radius: 6px; background: #fff; }
-.preview { width: 1123px; height: 860px; border: none; background: #fff; transform-origin: top left; display: block; }
+.preview { width: 1123px; height: 794px; border: none; background: #fff; transform-origin: top left; display: block; }
 .previewSticky { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .issueRow {
   display: flex; align-items: center; gap: 12px; padding: 9px 12px; background: var(--bg3);
