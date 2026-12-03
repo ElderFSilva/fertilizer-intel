@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import styles from './Ops.module.css'
 import { opsSaveInvoice, opsIssueInvoice, opsSetLot, opsErrorText, num, fmtN, fmtP, fmtQ } from '../../cloudOps.js'
-import { PAYMENT_TERMS, INVOICE_PAGE, prefillInvoice, buildInvoiceModel, missingForIssue, renderInvoiceHTML, printInvoice, todayYMD, fmtInvDate } from '../../opsInvoice.js'
+import { PAYMENT_TERMS, INVOICE_PAGE, invoiceBanks, bankFor, prefillInvoice, buildInvoiceModel, missingForIssue, renderInvoiceHTML, printInvoice, todayYMD, fmtInvDate } from '../../opsInvoice.js'
 
 // The invoice of one allocated sale: proforma first, commercial once the BL
 // exists. Client, product, discharge port and vessel are the sale's own.
@@ -175,6 +175,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   const saleQty = num(sale?.opsOriginal?.volume) || num(sale?.volume), saleCfr = num(sale?.opsOriginal?.donePrice) || num(sale?.donePrice)
   const invQty = num(finalQty)
   const cfr = num(finalPrice)
+  const banks = invoiceBanks(settings)
   const fr = num(form.freight)
   const overridden = lots > 1 || num(finalQty) !== saleQty || num(finalPrice) !== saleCfr
 
@@ -190,7 +191,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
       </header>
 
       {!parcel.parcel_no && <p className={styles.warn}>This sale has no reference yet. Type it on the shipment page — it is the invoice number.</p>}
-      {(!settings?.company || !settings?.bank_info) && (
+      {(!settings?.company || banks.length === 0) && (
         <p className={styles.warn}>Seller and bank details are empty. <button className={styles.linkBtn} onClick={onSettings}>Open Invoice settings →</button></p>
       )}
 
@@ -244,6 +245,13 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               </div>
               {txt('payment_method', 'Payment method')}
               {txt('buyer_ref', 'Buyer ref', 'e.g. IMP 043/26')}
+              <div className={`${styles.field} ${styles.span2}`}>
+                <label className={styles.label}>Bank account printed on this invoice</label>
+                <select className={styles.select} value={bankFor(settings, form.bank_id)?.id || ''} onChange={e => set('bank_id', e.target.value)}>
+                  {banks.length === 0 && <option value="">No bank saved — add one in Invoice settings</option>}
+                  {banks.map(b => <option key={b.id} value={b.id}>{b.label}{b.id === settings?.default_bank ? ' (default)' : ''}</option>)}
+                </select>
+              </div>
             </div>
           </div>
 

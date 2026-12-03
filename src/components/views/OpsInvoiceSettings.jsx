@@ -1,22 +1,34 @@
 import { useState } from 'react'
 import styles from './Ops.module.css'
 import { opsSaveInvoiceSettings, opsErrorText } from '../../cloudOps.js'
+import { invoiceBanks, defaultBankId, bankLabel } from '../../opsInvoice.js'
 
-const FIELDS = { logo: '', company_cn: '', company: '', seller: '', bank_info: '', signature: '', packing: 'Bulk', provenance: 'China', acquisition: 'Singapore', payment_method: 'T/T Bank Transfer' }
+const FIELDS = { logo: '', company_cn: '', company: '', seller: '', signature: '', packing: 'Bulk', provenance: 'China', acquisition: 'Singapore', payment_method: 'T/T Bank Transfer' }
 
 // The seller's own details, printed on every invoice. Stored in the database,
 // never in the app's code.
 export default function OpsInvoiceSettings({ settings, ready, onChanged }) {
   const [form, setForm] = useState({ ...FIELDS, ...(settings || {}) })
+  // Bank accounts: a list, one of them the default for new invoices
+  const [banks, setBanks] = useState(() => invoiceBanks(settings))
+  const [defBank, setDefBank] = useState(() => defaultBankId(settings))
+  const setBank = (id, k, v) => { setBanks(list => list.map(b => (b.id === id ? { ...b, [k]: v } : b))); setMsg('') }
+  const addBank = () => { const id = `bank-${Date.now()}`; setBanks(list => [...list, { id, label: '', info: '' }]); if (!banks.length) setDefBank(id); setMsg('') }
+  const removeBank = id => { const rest = banks.filter(b => b.id !== id); setBanks(rest); if (defBank === id) setDefBank(rest[0]?.id || ''); setMsg('') }
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setMsg('') }
 
   async function save() {
+    const kept = banks.filter(b => (b.info || '').trim()).map(b => ({ ...b, label: (b.label || '').trim() || bankLabel(b.info) }))
+    if (banks.some(b => !(b.info || '').trim())) { setError('A bank account has no details. Fill it in or remove it.'); return }
+    const def = kept.find(b => b.id === defBank)?.id || kept[0]?.id || ''
     setBusy(true); setError('')
     try {
-      await opsSaveInvoiceSettings(form)
+      // bank_info keeps the default account, so anything reading the old single field still works
+      await opsSaveInvoiceSettings({ ...form, banks: kept, default_bank: def, bank_info: kept.find(b => b.id === def)?.info || '' })
+      setBanks(kept); setDefBank(def)
       setMsg('✓ Saved. New invoices use these details; invoices already issued keep what they were issued with.')
       await onChanged()
     } catch (e) { setError(opsErrorText(e, 'Could not save the settings.')) }
@@ -53,7 +65,7 @@ export default function OpsInvoiceSettings({ settings, ready, onChanged }) {
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>Invoice settings</h1>
-          <p className={styles.sub}>Seller, bank details and defaults printed on every invoice</p>
+          <p className={styles.sub}>Seller, bank accounts and defaults printed on the invoices</p>
         </div>
       </header>
       <div className={styles.card}>
@@ -62,7 +74,6 @@ export default function OpsInvoiceSettings({ settings, ready, onChanged }) {
           {txt('company_cn', 'Company name (Chinese), top line')}
           {txt('company', 'Company name, second line')}
           {area('seller', 'Seller block (name and address)', 4)}
-          {area('bank_info', 'Bank account information', 7)}
           {txt('signature', 'Signature line')}
           <div className={styles.field}>
             <label className={styles.label}>Logo (top right of the invoice)</label>
@@ -72,6 +83,30 @@ export default function OpsInvoiceSettings({ settings, ready, onChanged }) {
               {form.logo && <button className={styles.small} onClick={() => set('logo', '')}>Remove logo</button>}
             </div>
           </div>
+        </div>
+      </div>
+      <div className={styles.card}>
+        <div className={styles.cardTitle}>Bank accounts · each invoice prints the one picked on it</div>
+        {banks.length === 0 && <p className={styles.none}>No bank account saved yet.</p>}
+        {banks.map(b => (
+          <div key={b.id} className={styles.bankRow}>
+            <div className={styles.field}>
+              <label className={styles.label}>Name shown in the list</label>
+              <input className={styles.input} placeholder="e.g. OCBC Singapore" value={b.label || ''} onChange={e => setBank(b.id, 'label', e.target.value)} />
+              <label className={styles.bankDefault}>
+                <input type="radio" name="default-bank" className={styles.chk} checked={defBank === b.id} onChange={() => { setDefBank(b.id); setMsg('') }} />
+                Default for new invoices
+              </label>
+              <button className={`${styles.small} ${styles.danger}`} style={{ alignSelf: 'flex-start' }} onClick={() => removeBank(b.id)}>Remove this bank</button>
+            </div>
+            <div className={styles.field}>
+              <label className={styles.label}>Bank account information, as printed</label>
+              <textarea className={styles.textarea} rows={7} value={b.info || ''} onChange={e => setBank(b.id, 'info', e.target.value)} />
+            </div>
+          </div>
+        ))}
+        <div className={styles.formRow}>
+          <button className={styles.ghost} onClick={addBank}>+ Add bank account</button>
         </div>
       </div>
       <div className={styles.card}>

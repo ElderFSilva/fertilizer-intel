@@ -171,6 +171,8 @@
 }
 .issueRow b { color: var(--text); }
 .warn { color: var(--amber); font-size: 12px; font-family: 'DM Mono', monospace; line-height: 1.5; }
+.bankRow { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.bankDefault { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text2); font-family: 'DM Mono', monospace; margin: 6px 0; cursor: pointer; }
 .dateInput { width: 170px; color-scheme: dark; }
 
 @media (max-width: 900px) {

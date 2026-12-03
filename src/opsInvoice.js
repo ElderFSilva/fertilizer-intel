@@ -16,8 +16,32 @@ export const INVOICE_FIELDS = {
   consignee: 'Consignee', buyer: 'Buyer', payment_terms: 'Payment terms', payment_method: 'Payment method',
   buyer_ref: 'Buyer ref', packing: 'Packing', provenance: 'Country of provenance', acquisition: 'Country of acquisition',
   load_port_text: 'Load port', disch_port_text: 'Discharge port', incoterm: 'Incoterm',
+  bank_id: 'Bank account',
   ncm: 'NCM', description: 'Description of goods', origin: 'Country of origin', manufacturer: 'Manufacturer',
   freight: 'Freight per ton', bl_no: 'BL number', bl_date: 'BL date',
+}
+
+// The seller's bank accounts. Several can be saved in Invoice settings; each
+// invoice prints the one ops picks. Settings saved before there was a list hold
+// a single account in bank_info — that one is shown as the only bank.
+export function invoiceBanks(settings) {
+  const s = settings || {}
+  const list = Array.isArray(s.banks) ? s.banks.filter(b => b && (b.info || '').trim()) : []
+  if (list.length) return list
+  return (s.bank_info || '').trim() ? [{ id: 'bank-1', label: bankLabel(s.bank_info), info: s.bank_info }] : []
+}
+export function bankLabel(info) {
+  const first = String(info || '').split('\n')[0].replace(/^bank name:\s*/i, '').trim()
+  return first || 'Bank account'
+}
+export function defaultBankId(settings) {
+  const banks = invoiceBanks(settings)
+  return (banks.find(b => b.id === settings?.default_bank) || banks[0])?.id || ''
+}
+// The bank printed on an invoice: the one picked on it, else the default one
+export function bankFor(settings, bankId) {
+  const banks = invoiceBanks(settings)
+  return banks.find(b => b.id === bankId) || banks.find(b => b.id === settings?.default_bank) || banks[0] || null
 }
 
 export function todayYMD() {
@@ -57,6 +81,8 @@ export function prefillInvoice({ parcel, sale, shipmentParcelIds, invoices, sale
     buyer: party.buyer || '',
     payment_terms: party.payment_terms || '',
     payment_method: s.payment_method || 'T/T Bank Transfer',
+    // same bank as this client's last invoice, else the default bank
+    bank_id: (invoiceBanks(s).some(b => b.id === party.bank_id) && party.bank_id) || defaultBankId(s),
     buyer_ref: '',
     packing: s.packing || 'Bulk',
     provenance: s.provenance || 'China',
@@ -89,7 +115,7 @@ export function buildInvoiceModel({ kind, date, shipment, parcel, sale, data, se
   return {
     kind, date,
     company_cn: s.company_cn || '', company: s.company || '', seller: s.seller || '',
-    bank_info: s.bank_info || '', signature: s.signature || s.company || '',
+    bank_info: bankFor(s, data.bank_id)?.info || '', signature: s.signature || s.company || '',
     logo: s.logo || '',
     number: (parcel.parcel_no || '').trim(),
     bl_no: data.bl_no || '', bl_date: data.bl_date || '',
@@ -109,7 +135,7 @@ export function buildInvoiceModel({ kind, date, shipment, parcel, sale, data, se
 export function missingForIssue(kind, model, settings) {
   const miss = []
   if (!model.number) miss.push("the sale's reference (type it on the shipment page)")
-  if (!(settings?.company) || !(settings?.bank_info)) miss.push('seller and bank details (Invoice settings)')
+  if (!(settings?.company) || !model.bank_info) miss.push('seller and bank details (Invoice settings)')
   if (!model.quantity) miss.push('quantity')
   if (!model.cfr) miss.push('CFR price')
   if (!model.consignee.trim()) miss.push('consignee')
