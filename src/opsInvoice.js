@@ -16,7 +16,7 @@ export const INVOICE_FIELDS = {
   consignee: 'Consignee', buyer: 'Buyer', payment_terms: 'Payment terms', payment_method: 'Payment method',
   buyer_ref: 'Buyer ref', packing: 'Packing', provenance: 'Country of provenance', acquisition: 'Country of acquisition',
   load_port_text: 'Load port', disch_port_text: 'Discharge port', incoterm: 'Incoterm',
-  bank_id: 'Bank account',
+  bank_id: 'Bank account', bank_text: 'Bank details (typed by hand)',
   ncm: 'NCM', description: 'Description of goods', origin: 'Country of origin', manufacturer: 'Manufacturer',
   freight: 'Freight per ton', bl_no: 'BL number', bl_date: 'BL date',
 }
@@ -115,7 +115,8 @@ export function buildInvoiceModel({ kind, date, shipment, parcel, sale, data, se
   return {
     kind, date,
     company_cn: s.company_cn || '', company: s.company || '', seller: s.seller || '',
-    bank_info: bankFor(s, data.bank_id)?.info || '', signature: s.signature || s.company || '',
+    // bank details typed by hand on this invoice win over the saved bank
+    bank_info: (data.bank_text || '').trim() || bankFor(s, data.bank_id)?.info || '', signature: s.signature || s.company || '',
     logo: s.logo || '',
     number: (parcel.parcel_no || '').trim(),
     bl_no: data.bl_no || '', bl_date: data.bl_date || '',

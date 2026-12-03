@@ -176,6 +176,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   const invQty = num(finalQty)
   const cfr = num(finalPrice)
   const banks = invoiceBanks(settings)
+  const savedBankInfo = bankFor(settings, form.bank_id)?.info || ''
   const fr = num(form.freight)
   const overridden = lots > 1 || num(finalQty) !== saleQty || num(finalPrice) !== saleCfr
 
@@ -247,10 +248,24 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               {txt('buyer_ref', 'Buyer ref', 'e.g. IMP 043/26')}
               <div className={`${styles.field} ${styles.span2}`}>
                 <label className={styles.label}>Bank account printed on this invoice</label>
-                <select className={styles.select} value={bankFor(settings, form.bank_id)?.id || ''} onChange={e => set('bank_id', e.target.value)}>
+                <select className={styles.select} value={bankFor(settings, form.bank_id)?.id || ''} onChange={e => { setForm(f => ({ ...f, bank_id: e.target.value, bank_text: '' })); setNote('') }}>
                   {banks.length === 0 && <option value="">No bank saved — add one in Invoice settings</option>}
                   {banks.map(b => <option key={b.id} value={b.id}>{b.label}{b.id === settings?.default_bank ? ' (default)' : ''}</option>)}
                 </select>
+              </div>
+              <div className={`${styles.field} ${styles.span2}`}>
+                <label className={styles.label}>Bank details as printed · can be changed by hand for this invoice</label>
+                <textarea
+                  className={styles.textarea} rows={6}
+                  value={(form.bank_text || '').trim() ? form.bank_text : savedBankInfo}
+                  onChange={e => set('bank_text', e.target.value === savedBankInfo ? '' : e.target.value)}
+                />
+                {(form.bank_text || '').trim() && (
+                  <span className={styles.warn}>
+                    Changed by hand for this invoice only. The saved bank accounts are not affected.{' '}
+                    <button className={styles.linkBtn} onClick={() => set('bank_text', '')}>Back to the saved bank</button>
+                  </span>
+                )}
               </div>
             </div>
           </div>
