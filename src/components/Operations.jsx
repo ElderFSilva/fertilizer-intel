@@ -132,6 +132,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             onAllocate={() => goAllocate(openShipmentRow.id)}
             invoices={invoices}
             issues={issues}
+            invoiceCtx={{ parcels, saleById, presets, settings: invoiceSettings }}
             onInvoice={openInvoice}
           />
         )}

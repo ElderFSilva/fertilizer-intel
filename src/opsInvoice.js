@@ -132,6 +132,23 @@ export function buildInvoiceModel({ kind, date, shipment, parcel, sale, data, se
   }
 }
 
+// The invoice of every sale on a vessel, for the invoice tabs of the Excel export:
+// what the invoice screen would show now (saved details, else the same starting
+// values), as the latest kind issued — a proforma when none was issued yet.
+export function invoiceTabsForExport({ shipment, rows, parcels, saleById, invoices, issues, presets, settings }) {
+  const saleByParcel = {}
+  parcels.forEach(p => { saleByParcel[p.id] = saleById[p.sale_id] })
+  const shipmentParcelIds = new Set(parcels.filter(p => p.shipment_id === shipment.id).map(p => p.id))
+  return rows.filter(r => !r.unsold && r.parcel).map(r => {
+    const saved = invoices.find(i => i.parcel_id === r.parcel.id)
+    const data = saved?.data || prefillInvoice({ parcel: r.parcel, sale: r.sale, shipmentParcelIds, invoices, saleByParcel, presets, settings })
+    const mine = issues.filter(i => i.parcel_id === r.parcel.id)
+    const last = [...mine].reverse().find(i => i.kind === 'commercial') || mine[mine.length - 1]
+    const model = buildInvoiceModel({ kind: last?.kind || 'proforma', date: last?.issued_on || todayYMD(), shipment, parcel: r.parcel, sale: r.sale, data, settings })
+    return { parcelId: r.parcel.id, model, issued: !!last }
+  })
+}
+
 // What still has to be filled before this kind of invoice can be issued
 export function missingForIssue(kind, model, settings) {
   const miss = []
