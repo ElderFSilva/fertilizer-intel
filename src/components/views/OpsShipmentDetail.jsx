@@ -21,6 +21,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
   const [unsold, setUnsold] = useState(null)      // the "add unsold volume" form while open
   const [combine, setCombine] = useState(null)    // { id, picks: [parcel ids] } while sales are being joined to a row
 
+  const [filter, setFilter] = useState({ client: '', product: '', port: '' })   // what the breakdown table shows
+
   const dirty = Object.keys(initial).some(k => form[k] !== initial[k])
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setSaved('') }
 
@@ -31,15 +33,22 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
   const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase()
   const issuedOn = r => ['proforma', 'commercial'].includes(invoiceStage(r.parcel.id, invoices, issues))
   const combinable = r => rows.filter(x => x !== r && !x.unsold && x.sale && same(x.client, r.client) && same(x.product, r.product) && same(x.port, r.port) && !issuedOn(x))
-  const unsoldTons = rows.filter(r => r.unsold).reduce((a, r) => a + r.tons, 0)
   const productNames = [...new Set(rows.map(r => r.product).filter(Boolean))]
   const totTons = rows.reduce((a, r) => a + r.tons, 0)
-  const totSold = rows.reduce((a, r) => a + r.soldTons, 0)
   const totUsd = rows.reduce((a, r) => a + r.total, 0)
   const ports = [...new Set(rows.map(r => r.port).filter(Boolean))]
   const loads = [...new Set(rows.map(r => r.loadPort).filter(Boolean))]
   const byClient = sumBy(rows, 'client')
   const byProduct = sumBy(rows, 'product')
+
+  // Filter of the breakdown table: by client, product and discharge port
+  const choices = key => [...new Set(rows.map(r => r[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const filtering = !!(filter.client || filter.product || filter.port)
+  const shown = rows.filter(r => (!filter.client || r.client === filter.client) && (!filter.product || r.product === filter.product) && (!filter.port || r.port === filter.port))
+  const shownTons = shown.reduce((a, r) => a + r.tons, 0)
+  const shownUnsold = shown.filter(r => r.unsold).reduce((a, r) => a + r.tons, 0)
+  const shownSold = shown.reduce((a, r) => a + r.soldTons, 0)
+  const shownUsd = shown.reduce((a, r) => a + r.total, 0)
 
   async function save() {
     if (!form.vessel.trim()) { setError('Vessel cannot be empty — type the TBN name if not nominated.'); return }
@@ -253,6 +262,17 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
         {rows.length === 0 ? (
           <p className={styles.none}>Nothing on this shipment yet. <button className={styles.linkBtn} onClick={onAllocate}>Allocate sales →</button></p>
         ) : (
+          <>
+          <div className={styles.filters} style={{ margin: '4px 0 12px' }}>
+            {[['client', 'All clients'], ['product', 'All products'], ['port', 'All discharge ports']].map(([key, all]) => (
+              <select key={key} className={`${styles.select} ${styles.filterSelect}`} value={filter[key]} onChange={e => setFilter(f => ({ ...f, [key]: e.target.value }))}>
+                <option value="">{all}</option>
+                {choices(key).map(v => <option key={v} value={v}>{v}</option>)}
+              </select>
+            ))}
+            {filtering && <button className={styles.small} onClick={() => setFilter({ client: '', product: '', port: '' })}>Clear</button>}
+            {filtering && <span className={styles.note}>showing {shown.length} of {rows.length} lots</span>}
+          </div>
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
@@ -271,7 +291,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                 </tr>
               </thead>
               <tbody>
-                {rows.map(r => (
+                {shown.map(r => (
                   <Fragment key={r.parcel.id}>
                   <tr className={styles.tr}>
                     <td className={styles.td} style={{ fontWeight: 700 }}>{r.unsold ? <span className={`${styles.pill} ${styles.pillTbn}`} style={{ marginLeft: 0 }}>UNSOLD</span> : r.client}</td>
@@ -448,15 +468,16 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                   </Fragment>
                 ))}
                 <tr>
-                  <td className={`${styles.td} ${styles.tot}`} colSpan={5}>TOTAL · {rows.length} lot{rows.length !== 1 ? 's' : ''}{unsoldTons > 0 ? ` · of which unsold ${fmtQ(unsoldTons)} t` : ''}</td>
-                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtQ(totTons)}{totTons - unsoldTons !== totSold && <div className={styles.soldNote}>sold {fmtQ(totSold)}</div>}</td>
+                  <td className={`${styles.td} ${styles.tot}`} colSpan={5}>{filtering ? 'TOTAL SHOWN' : 'TOTAL'} · {shown.length} lot{shown.length !== 1 ? 's' : ''}{shownUnsold > 0 ? ` · of which unsold ${fmtQ(shownUnsold)} t` : ''}</td>
+                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtQ(shownTons)}{shownTons - shownUnsold !== shownSold && <div className={styles.soldNote}>sold {fmtQ(shownSold)}</div>}</td>
                   <td className={`${styles.td} ${styles.tot}`}></td>
-                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtN(totUsd)}</td>
+                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtN(shownUsd)}</td>
                   <td className={`${styles.td} ${styles.tot}`} colSpan={3}></td>
                 </tr>
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
