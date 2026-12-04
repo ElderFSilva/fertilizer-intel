@@ -196,6 +196,19 @@ export async function opsSplitParcel(parcelId, newQty, remaining, ref) {
   if (error) throw error
 }
 
+// Combines sales into one lot (one reference, one BL, one invoice): the rows in
+// memberIds join the lot of leadId, which keeps its reference and invoice.
+export async function opsCombineParcels(leadId, memberIds) {
+  const { error } = await supabase.rpc('ops_combine_parcels', { p_lead: leadId, p_members: memberIds })
+  if (error) throw error
+}
+
+// Takes one sale out of a combined lot; on the lot's own row, separates the whole lot.
+export async function opsUncombineParcel(parcelId) {
+  const { error } = await supabase.rpc('ops_uncombine_parcel', { p_parcel: parcelId })
+  if (error) throw error
+}
+
 // Unsold volume on the vessel: a row with no sale behind it.
 export async function opsAddUnsold(shipmentId, { product, tons, load_port, port, ref }) {
   const { error } = await supabase.from('shipment_parcels').insert({
@@ -219,6 +232,8 @@ export function opsErrorText(e, fallback) {
   if (/shipment_parcels_sale_id_key/.test(m)) return 'One of these sales is already allocated to a shipment. Reload and try again.'
   if (/ops_invoice_issues/.test(m) && /violates foreign key/.test(m)) return 'This sale has an issued invoice, so it stays on this vessel.'
   if (/violates foreign key/.test(m) && /shipment_parcels/.test(m)) return 'This shipment still has sales on it. Remove them first.'
+  if (/combine: (.+)/.test(m)) { const t = m.match(/combine: (.+)/)[1]; return t.charAt(0).toUpperCase() + t.slice(1) + '.' }
+  if (/ops_combine_parcels|ops_uncombine_parcel|combined_into/.test(m)) return 'Combining sales is not set up in the database yet (run 11-operations-combine-lots.sql).'
   if (/unsold_|ops_split_parcel|null value in column "sale_id"|schema cache/.test(m)) return 'Lots and unsold volume are not set up in the database yet (run 7-operations-lots-unsold.sql).'
   if (/ops_set_lot|ops_audit|final_price/.test(m)) return 'This is not set up in the database yet (run 9-operations-writeback-audit.sql).'
   if (/must be above zero/.test(m)) return 'Quantity and price must be above zero.'
@@ -248,7 +263,27 @@ export const saleDateOf = s => s.date || (s.created_at ? String(s.created_at).sl
 // trader's sale as well (the figures as originally sold are kept on the sale as
 // opsOriginal). A whole sale reads its figures from the sale; lots of a split
 // sale and unsold rows carry their own.
+// Several sales combined into one lot make ONE row: it carries the reference,
+// load port and invoice of the row the others were joined to, its quantity is
+// the sum of the sales in it and its price their volume-weighted average
+// (2 decimals). The sales in it are listed in row.parts, each with its own figures.
 export function breakdownRows(shipment, parcels, saleById) {
+  const flat = lotRows(shipment, parcels, saleById)
+  const ids = new Set(flat.map(r => r.parcel.id))
+  const leadOf = r => (r.parcel.combined_into && ids.has(r.parcel.combined_into) ? r.parcel.combined_into : null)
+  const joined = {}
+  flat.forEach(r => { const l = leadOf(r); if (l) (joined[l] = joined[l] || []).push(r) })
+  return flat.filter(r => !leadOf(r)).map(r => {
+    const parts = joined[r.parcel.id] ? [r, ...joined[r.parcel.id]] : null
+    if (!parts) return r
+    const tons = Math.round(parts.reduce((a, x) => a + x.tons, 0) * 1000) / 1000
+    const price = tons ? Math.round(parts.reduce((a, x) => a + x.total, 0) / tons * 100) / 100 : 0
+    const saleTons = parts.reduce((a, x) => a + x.soldTons, 0)
+    return { ...r, combined: true, parts, tons, price, total: tons * price, soldTons: saleTons, saleTons, salePrice: price }
+  })
+}
+
+function lotRows(shipment, parcels, saleById) {
   const sorted = [...parcels].sort(byParcelNo)
   const lotsOf = {}
   sorted.forEach(p => { if (p.sale_id) lotsOf[p.sale_id] = (lotsOf[p.sale_id] || 0) + 1 })

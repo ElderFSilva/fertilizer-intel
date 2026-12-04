@@ -1,12 +1,13 @@
 import { useState, Fragment } from 'react'
 import styles from './Ops.module.css'
-import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
+import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsCombineParcels, opsUncombineParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
 import { exportWorkbookXlsx } from '../../opsExport.js'
 import { invoiceTabsForExport } from '../../opsInvoice.js'
 
 // One shipment: the header ops maintains, and the cargo breakdown built live
 // from the sales allocated to it. A sale can be split into lots (one BL each),
-// and unsold volume can be added as a row of its own. Quantities and prices
+// several sales can be combined into one lot, and unsold volume can be added as
+// a row of its own. Quantities and prices
 // changed here are written onto the trader's sale by the database.
 export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice, invoiceCtx }) {
   const initial = { vessel: shipment.vessel || '', laycan: shipment.laycan || '', status: shipment.status || 'open' }
@@ -18,13 +19,18 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [split, setSplit] = useState(null)        // { id, qty, ref } while a row is being split
   const [unsold, setUnsold] = useState(null)      // the "add unsold volume" form while open
+  const [combine, setCombine] = useState(null)    // { id, picks: [parcel ids] } while sales are being joined to a row
 
   const dirty = Object.keys(initial).some(k => form[k] !== initial[k])
   const set = (k, v) => { setForm(f => ({ ...f, [k]: v })); setSaved('') }
 
   const rowOf = {}
-  rows.forEach(r => { rowOf[r.parcel.id] = r })
-  const nSales = new Set(rows.filter(r => !r.unsold).map(r => r.parcel.sale_id)).size
+  rows.forEach(r => { rowOf[r.parcel.id] = r; (r.parts || []).forEach(x => { rowOf[x.parcel.id] = x }) })
+  const nSales = new Set(rows.filter(r => !r.unsold).flatMap(r => (r.parts || [r]).map(x => x.parcel.sale_id))).size
+  // Sales that can share a BL with a row: same client, product and discharge port, invoice not issued yet
+  const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase()
+  const issuedOn = r => ['proforma', 'commercial'].includes(invoiceStage(r.parcel.id, invoices, issues))
+  const combinable = r => rows.filter(x => x !== r && !x.unsold && x.sale && same(x.client, r.client) && same(x.product, r.product) && same(x.port, r.port) && !issuedOn(x))
   const unsoldTons = rows.filter(r => r.unsold).reduce((a, r) => a + r.tons, 0)
   const productNames = [...new Set(rows.map(r => r.product).filter(Boolean))]
   const totTons = rows.reduce((a, r) => a + r.tons, 0)
@@ -100,6 +106,23 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
     } catch (e) { setError(opsErrorText(e, 'Could not split the row.')) }
     await onChanged()
     setBusy(false)
+  }
+
+  async function doCombine() {
+    if (!combine.picks.length) { setError('Tick the sales to join to this lot.'); return }
+    setBusy(true); setError('')
+    try {
+      await opsCombineParcels(combine.id, combine.picks)
+      setCombine(null)
+    } catch (e) { setError(opsErrorText(e, 'Could not combine the sales.')) }
+    await onChanged()
+    setBusy(false)
+  }
+
+  async function separate(parcel) {
+    setError('')
+    try { await opsUncombineParcel(parcel.id) } catch (e) { setError(opsErrorText(e, 'Could not separate the lot.')) }
+    await onChanged()
   }
 
   async function addUnsold() {
@@ -225,7 +248,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>
           <span>Cargo breakdown · one row per lot (BL)</span>
-          <span className={styles.note}>type the final tons or price over the sold figure · the change also goes to the trader's sale · Split divides a row into lots</span>
+          <span className={styles.note}>type the final tons or price over the sold figure · the change also goes to the trader's sale · Split divides a row into lots · Combine joins sales into one lot</span>
         </h2>
         {rows.length === 0 ? (
           <p className={styles.none}>Nothing on this shipment yet. <button className={styles.linkBtn} onClick={onAllocate}>Allocate sales →</button></p>
@@ -275,6 +298,13 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                     </td>
                     <td className={styles.td}>{r.port || '—'}</td>
                     <td className={styles.td}>{r.product || '—'}</td>
+                    {r.combined ? (
+                      <>
+                        <td className={`${styles.td} ${styles.r}`} style={{ fontWeight: 700 }}>{fmtQ(r.tons)}<div className={styles.soldNote}>{r.parts.length} sales combined</div></td>
+                        <td className={`${styles.td} ${styles.r}`} style={{ fontWeight: 700 }}>{fmtP(r.price)}{r.parts.some(x => x.price !== r.parts[0].price) && <div className={styles.soldNote}>average</div>}</td>
+                      </>
+                    ) : (
+                    <>
                     <td className={`${styles.td} ${styles.r}`}>
                       <input
                         key={`${r.parcel.id}-q-${r.tons}`}
@@ -305,8 +335,10 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         </>
                       )}
                     </td>
+                    </>
+                    )}
                     <td className={`${styles.td} ${styles.r}`}>{r.unsold ? '—' : fmtN(r.total)}</td>
-                    <td className={`${styles.td} ${styles.dim}`}>{r.sale ? (traderNames[r.sale.trader_id] || 'Trader') : '—'}</td>
+                    <td className={`${styles.td} ${styles.dim}`}>{r.combined ? [...new Set(r.parts.map(x => (x.sale ? (traderNames[x.sale.trader_id] || 'Trader') : '—')))].join(', ') : r.sale ? (traderNames[r.sale.trader_id] || 'Trader') : '—'}</td>
                     <td className={styles.td}>
                       {!r.unsold && (() => {
                         const st = invoiceStage(r.parcel.id, invoices, issues)
@@ -319,7 +351,11 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       })()}
                     </td>
                     <td className={styles.td}>
-                      <button className={styles.small} style={{ marginRight: 6 }} title="Split this row into two lots, each with its own reference and BL" onClick={() => { setSplit({ id: r.parcel.id, qty: '', ref: '' }); setError('') }}>Split</button>
+                      {!r.combined && <button className={styles.small} style={{ marginRight: 6 }} title="Split this row into two lots, each with its own reference and BL" onClick={() => { setSplit({ id: r.parcel.id, qty: '', ref: '' }); setCombine(null); setError('') }}>Split</button>}
+                      {!r.unsold && r.sale && <button className={styles.small} style={{ marginRight: 6 }} title="Join other sales of this client to this row: one reference, one BL, one invoice" onClick={() => { setCombine({ id: r.parcel.id, picks: [] }); setSplit(null); setError('') }}>Combine</button>}
+                      {r.combined ? (
+                        <button className={styles.small} title="Back to one row per sale. This row keeps the reference and the invoice." onClick={() => separate(r.parcel)}>Separate</button>
+                      ) : (
                       <button
                         className={`${styles.small} ${styles.danger} ${confirmRemove === r.parcel.id ? styles.dangerOn : ''}`}
                         title={r.unsold ? 'Remove this unsold volume from the vessel.' : r.lots > 1 ? 'Remove this lot. The other lots of the sale stay.' : 'Send this sale back to Unallocated. The sale itself is not deleted.'}
@@ -328,8 +364,71 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       >
                         {confirmRemove === r.parcel.id ? 'Click again' : 'Remove'}
                       </button>
+                      )}
                     </td>
                   </tr>
+                  {r.combined && r.parts.map((x, k) => (
+                    <tr key={x.parcel.id} className={styles.tr}>
+                      <td className={`${styles.td} ${styles.dim}`} colSpan={5} style={{ paddingLeft: 28 }}>↳ sale {k + 1} of {r.parts.length}{x.sale?.date ? ` · sold ${x.sale.date}` : ''}{x.lots > 1 ? ` · lot ${x.lotIndex} of ${x.lots} of that sale` : ''}</td>
+                      <td className={`${styles.td} ${styles.r}`}>
+                        <input
+                          key={`${x.parcel.id}-q-${x.tons}`}
+                          className={`${styles.cell} ${styles.cellQty}`}
+                          defaultValue={fmtQ(x.tons)}
+                          inputMode="decimal"
+                          title="Final quantity of this sale — a change here also updates the trader's sale"
+                          onBlur={e => saveParcel(x.parcel, 'final_qty', e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
+                        />
+                        {x.lots === 1 && x.tons !== x.saleTons && <div className={styles.soldNote}>sold {fmtQ(x.saleTons)}</div>}
+                      </td>
+                      <td className={`${styles.td} ${styles.r}`}>
+                        <input
+                          key={`${x.parcel.id}-p-${x.price}`}
+                          className={`${styles.cell} ${styles.cellPrice}`}
+                          defaultValue={fmtP(x.price)}
+                          inputMode="decimal"
+                          title="Final price of this sale — a change here also updates the trader's sale"
+                          onBlur={e => saveParcel(x.parcel, 'final_price', e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
+                        />
+                        {x.price !== x.salePrice && <div className={styles.soldNote}>sold {fmtP(x.salePrice)}</div>}
+                      </td>
+                      <td className={`${styles.td} ${styles.r} ${styles.dim}`}>{fmtN(x.total)}</td>
+                      <td className={`${styles.td} ${styles.dim}`}>{x.sale ? (traderNames[x.sale.trader_id] || 'Trader') : '—'}</td>
+                      <td className={styles.td}></td>
+                      <td className={styles.td}>
+                        {k > 0 && <button className={styles.small} title="Take this sale out of the lot: it becomes a row of its own again, with no reference" onClick={() => separate(x.parcel)}>Take out</button>}
+                      </td>
+                    </tr>
+                  ))}
+                  {combine?.id === r.parcel.id && (() => {
+                    const options = combinable(r)
+                    return (
+                      <tr className={styles.tr}>
+                        <td className={styles.td} colSpan={11}>
+                          <div className={styles.splitBar}>
+                            {options.length === 0 ? (
+                              <span>No other sale on this vessel can share a BL with this row: it takes the same client, product and discharge port, and an invoice not issued yet.</span>
+                            ) : (
+                              <>
+                                <span>Join to {r.client}{r.lgRef ? ` · ${r.lgRef}` : ''} (one reference, one BL, one invoice):</span>
+                                {options.map(x => (
+                                  <label key={x.parcel.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+                                    <input type="checkbox" checked={combine.picks.includes(x.parcel.id)} onChange={e => setCombine(c => ({ ...c, picks: e.target.checked ? [...c.picks, x.parcel.id] : c.picks.filter(id => id !== x.parcel.id) }))} />
+                                    {x.lgRef || 'no reference'} · {fmtQ(x.tons)} t @ {fmtP(x.price)}
+                                  </label>
+                                ))}
+                                <button className={styles.btn} onClick={doCombine} disabled={busy}>Combine</button>
+                              </>
+                            )}
+                            <button className={styles.ghost} onClick={() => { setCombine(null); setError('') }} disabled={busy}>{options.length ? 'Cancel' : 'Close'}</button>
+                            {error && <span className={styles.error}>{error}</span>}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })()}
                   {split?.id === r.parcel.id && (
                     <tr className={styles.tr}>
                       <td className={styles.td} colSpan={11}>

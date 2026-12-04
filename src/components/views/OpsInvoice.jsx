@@ -7,7 +7,7 @@ import { PAYMENT_TERMS, INVOICE_PAGE, invoiceBanks, bankFor, prefillInvoice, bui
 // exists. Client, product, discharge port and vessel are the sale's own.
 // Quantity and CFR price default to the sale's, and ops may override them for
 // this invoice only — the trader's sale is never changed.
-export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, invoices, issues, presets, settings, ready, onBack, onChanged, onSettings }) {
+export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, invoices, issues, presets, settings, ready, onBack, onChanged, onSettings, lot }) {
   const saved = invoices.find(i => i.parcel_id === parcel.id)
   const myIssues = issues.filter(i => i.parcel_id === parcel.id)
 
@@ -23,12 +23,15 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   // Quantity and price of this lot: the same figures the cargo breakdown shows.
   // Changing them here also updates the trader's sale.
   const lots = parcels.filter(p => p.sale_id && p.sale_id === parcel.sale_id).length
-  const startQty = String(num(parcel.final_qty) || (lots > 1 ? '' : num(sale?.volume)) || '')
-  const startPrice = String(num(parcel.final_price) || num(saved?.data?.cfr_override) || num(sale?.donePrice) || '')
+  // A lot of several combined sales: quantity = their sum, price = their average, both
+  // as on the cargo breakdown. They are changed there, sale by sale, not here.
+  const combined = lot?.combined ? lot : null
+  const startQty = combined ? String(combined.tons) : String(num(parcel.final_qty) || (lots > 1 ? '' : num(sale?.volume)) || '')
+  const startPrice = combined ? String(combined.price) : String(num(parcel.final_price) || num(saved?.data?.cfr_override) || num(sale?.donePrice) || '')
   const [finalQty, setFinalQty] = useState(startQty)
   const [qtyBase, setQtyBase] = useState(startQty)
   const [finalPrice, setFinalPrice] = useState(startPrice)
-  const [priceBase, setPriceBase] = useState(String(num(parcel.final_price) || num(sale?.donePrice) || ''))
+  const [priceBase, setPriceBase] = useState(combined ? startPrice : String(num(parcel.final_price) || num(sale?.donePrice) || ''))
   const liveParcel = { ...parcel, final_qty: num(finalQty) > 0 ? num(finalQty) : null, final_price: num(finalPrice) > 0 ? num(finalPrice) : null }
   const [baseline, setBaseline] = useState(saved ? starting : null)
   const [previewKind, setPreviewKind] = useState(myIssues.some(i => i.kind === 'proforma') ? 'commercial' : 'proforma')
@@ -103,6 +106,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   const tail = (t, n) => { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length > n ? '…' + x.slice(-n) : x }
 
   async function saveQty() {
+    if (combined) return
     if (finalQty === qtyBase && finalPrice === priceBase) return
     const change = {}
     if (finalQty !== qtyBase && num(finalQty) > 0) change.qty = finalQty
@@ -205,18 +209,20 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               {ro('Product', sale?.product || '—')}
               <div className={styles.field}>
                 <label className={styles.label}>Final quantity (MT)</label>
-                <input className={styles.input} inputMode="decimal" placeholder="tons" value={finalQty} onChange={e => { setFinalQty(e.target.value); setNote('') }} />
+                <input className={styles.input} inputMode="decimal" placeholder="tons" value={finalQty} readOnly={!!combined} onChange={e => { setFinalQty(e.target.value); setNote('') }} />
               </div>
               <div className={styles.field}>
                 <label className={styles.label}>Final CFR price</label>
-                <input className={styles.input} inputMode="decimal" placeholder="USD/t" value={finalPrice} onChange={e => { setFinalPrice(e.target.value); setNote('') }} />
+                <input className={styles.input} inputMode="decimal" placeholder="USD/t" value={finalPrice} readOnly={!!combined} onChange={e => { setFinalPrice(e.target.value); setNote('') }} />
               </div>
               {ro('Discharge port', sale?.port || '—')}
               {ro('Vessel', shipment.vessel)}
               {ro('FOB = CFR − freight', fr ? fmtP(cfr - fr) : '—')}
               {ro('Total USD', fmtP(cfr * invQty))}
             </div>
-            {overridden
+            {combined
+              ? <span className={styles.warn}>This lot combines {combined.parts.length} sales ({combined.parts.map(x => `${fmtQ(x.tons)} t @ ${fmtP(x.price)}`).join(' + ')}). Quantity is their sum and price their average; change them on the shipment page, sale by sale.</span>
+              : overridden
               ? <span className={styles.warn}>Originally sold as {fmtQ(saleQty)} t @ {fmtP(saleCfr)}{lots > 1 ? ` · this is one of ${lots} lots` : ''}. A change to quantity or price here also changes the cargo breakdown and the trader's sale.</span>
               : <span className={styles.note}>A change to quantity or price here also changes the cargo breakdown and the trader's sale.</span>}
           </div>

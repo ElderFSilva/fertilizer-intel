@@ -140,6 +140,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
           <OpsInvoice
             key={invoiceParcel.id}
             parcel={invoiceParcel}
+            lot={(rowsByShipment[invoiceShipment.id] || []).find(r => r.parcel.id === invoiceParcel.id)}
             shipment={invoiceShipment}
             sale={saleById[invoiceParcel.sale_id] || null}
             parcels={parcels}

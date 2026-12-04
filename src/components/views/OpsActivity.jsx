@@ -40,6 +40,11 @@ function describe(e, ctx) {
         : `Allocated ${lotName(n)} to ${vessel}`
     }
     if (e.op === 'DELETE') return `Removed ${lotName(o)} from ${vessel}${num(o.final_qty) ? ` (${fmtQ(o.final_qty)} t)` : ''}`
+    if (changed(o, n, 'combined_into')) {
+      const lead = ctx.parcelById[n.combined_into || o.combined_into]
+      const into = lead ? lotName(lead) : 'another lot'
+      return n.combined_into ? `Combined ${lotName(o)} into the lot of ${into} on ${vessel}` : `Took ${lotName(o)} out of the lot of ${into} on ${vessel}`
+    }
     const parts = []
     if (changed(o, n, 'parcel_no')) parts.push(`reference ${q(o.parcel_no)} → ${q(n.parcel_no)}`)
     if (changed(o, n, 'load_port')) parts.push(`load port ${q(o.load_port)} → ${q(n.load_port)}`)
