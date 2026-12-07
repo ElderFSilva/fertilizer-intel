@@ -39,6 +39,15 @@ export function laycanOptions(current) {
   return out
 }
 
+// Order of the shipments everywhere in Operations: by laycan month, the most
+// recent on top; inside a month, the shipment created last first. A laycan that
+// is not a month (older free text, or none) goes to the bottom.
+export function laycanRank(laycan) {
+  const m = String(laycan || '').toLowerCase().match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{4})/)
+  return m ? +m[2] * 12 + MONTHS.findIndex(x => x.toLowerCase() === m[1]) : -1
+}
+export const byLaycan = (a, b) => laycanRank(b.laycan) - laycanRank(a.laycan) || String(b.created_at).localeCompare(String(a.created_at))
+
 // Best guess of the laycan month from what the trader typed on the sale
 // ("Dec 1-15", "TBN December"). Ops can always pick another month.
 export function guessLaycan(text, saleDate) {
@@ -82,7 +91,7 @@ export async function opsLoadAll() {
   ])
   const invoiceSettings = (settingsRows || []).find(r => r.key === 'invoice')?.value || {}
   return {
-    shipments: sh.data || [], parcels: pa.data || [], sales, profiles,
+    shipments: (sh.data || []).sort(byLaycan), parcels: pa.data || [], sales, profiles,
     invoices: invoices || [], issues: issues || [], presets: presets || [], invoiceSettings,
     invoicesReady: invoices !== null && issues !== null && settingsRows !== null,
     payments: payments || [], paymentsReady: payments !== null,

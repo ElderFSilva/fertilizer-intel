@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import styles from './Ops.module.css'
 import OpsUnallocated from './OpsUnallocated.jsx'
-import { opsCreateShipment, opsErrorText, isTBN, num, fmtN, laycanOptions } from '../../cloudOps.js'
+import { opsCreateShipment, opsErrorText, isTBN, num, fmtN, laycanOptions, byLaycan } from '../../cloudOps.js'
 
 const EMPTY = { vessel: '', laycan: '' }
 
@@ -29,9 +29,8 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
   const allocatedOpenTons = open.reduce((a, s) => a + totals(s.id).tons, 0)
   const unallocTons = unallocated.reduce((a, s) => a + num(s.volume), 0)
 
-  // Open shipments first, newest first inside each block
-  const sorted = [...shipments].sort((a, b) =>
-    (a.status === 'closed') - (b.status === 'closed') || String(b.created_at).localeCompare(String(a.created_at)))
+  // By laycan month, the most recent on top
+  const sorted = [...shipments].sort(byLaycan)
 
   const vesselNames = [...new Set(shipments.map(s => s.vessel).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   const laycans = [...new Set(shipments.map(s => s.laycan).filter(Boolean))]

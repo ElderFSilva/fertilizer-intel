@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import styles from './Ops.module.css'
-import { opsCreateShipment, opsAllocate, opsErrorText, normVessel, num, fmtN, fmtSaleDate, saleDateOf, laycanOptions, guessLaycan, shipmentLabel } from '../../cloudOps.js'
+import { opsCreateShipment, opsAllocate, opsErrorText, normVessel, num, fmtN, fmtSaleDate, saleDateOf, laycanOptions, guessLaycan, shipmentLabel, byLaycan } from '../../cloudOps.js'
 
 const NEW = '__new__'
 
@@ -101,7 +101,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
   const orderedSelected = [...selectedSales].sort((a, b) =>
     saleDateOf(a).localeCompare(saleDateOf(b)) || String(a.created_at).localeCompare(String(b.created_at)))
 
-  const openFirst = [...shipments].sort((a, b) => (a.status === 'closed') - (b.status === 'closed') || String(b.created_at).localeCompare(String(a.created_at)))
+  const openFirst = [...shipments].sort((a, b) => (a.status === 'closed') - (b.status === 'closed') || byLaycan(a, b))
   const setN = (k, v) => setNewShip(n => ({ ...n, [k]: v }))
 
   return (
