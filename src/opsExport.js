@@ -139,7 +139,7 @@ export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices
     const rules = [
       listRule('F', ['AMSUL 21%', 'AMSUL 20.5%', 'AMSUL STD', 'SSP', 'NP 08-40', 'NK 42-00-04', 'TSP 45%'], lines.map(l => l.product)),
       listRule('D', ['Nanjing - CN', 'Tianjin - CN', 'Fangcheng - CN', 'TBN'], lines.map(l => l.load)),
-      listRule('E', ['Aratu - BR', 'Paranaguá - BR', 'Vitória - BR', 'Santarém - BR', 'Santos - BR', 'Rio Grande - BR', 'Itaqui - BR', 'São Francisco Do Sul - BR'], lines.map(l => l.disch)),
+      listRule('E', ['Aratu - BR', 'Paranaguá - BR', 'Vitória - BR', 'Santarém - BR', 'Santos - BR', 'Rio Grande - BR', 'Itaqui - BR', 'Itacoatiara - BR', 'São Francisco Do Sul - BR'], lines.map(l => l.disch)),
     ].filter(Boolean)
     put('xl/worksheets/sheet1.xml', (await read('xl/worksheets/sheet1.xml'))
       .replace('{{TOTAL_ROW}}', String(totalRow))

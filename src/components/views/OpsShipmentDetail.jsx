@@ -3,6 +3,7 @@ import styles from './Ops.module.css'
 import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsCombineParcels, opsUncombineParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
 import { exportWorkbookXlsx } from '../../opsExport.js'
 import { invoiceTabsForExport } from '../../opsInvoice.js'
+import { PORT_NAMES, canonicalPort } from './PortSelect.jsx'
 
 // One shipment: the header ops maintains, and the cargo breakdown built live
 // from the sales allocated to it. A sale can be split into lots (one BL each),
@@ -240,7 +241,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Discharge port</label>
-              <input className={styles.input} value={unsold.port} onChange={e => setUnsold(u => ({ ...u, port: e.target.value }))} />
+              <input className={styles.input} list="ops-unsold-ports" value={unsold.port} onChange={e => setUnsold(u => ({ ...u, port: e.target.value }))} onBlur={e => setUnsold(u => (u ? { ...u, port: canonicalPort(e.target.value) } : u))} />
+              <datalist id="ops-unsold-ports">{PORT_NAMES.map(p => <option key={p} value={p} />)}</datalist>
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Reference</label>

@@ -179,7 +179,7 @@ export default function Calls({ calls, sales = [], onDelete, onEdit, role, trade
             <label className={styles.filterLabel}>Port</label>
             <select className={styles.filterSelect} value={filterPort} onChange={e => setFilterPort(e.target.value)}>
               <option value="">All ports</option>
-              {['Paranaguá', 'Aratu', 'Rio Grande', 'Santos', 'São Francisco do Sul', 'Santarém', 'Itaqui', 'Vitória'].map(p => <option key={p} value={p}>{p}</option>)}
+              {['Paranaguá', 'Aratu', 'Rio Grande', 'Santos', 'São Francisco do Sul', 'Santarém', 'Itaqui', 'Itacoatiara', 'Vitória'].map(p => <option key={p} value={p}>{p}</option>)}
             </select>
           </div>
           <div className={styles.filterField}>

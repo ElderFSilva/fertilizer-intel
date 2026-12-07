@@ -9,8 +9,11 @@ const PORTS = [
   { code: 'São Francisco do Sul', label: 'São Francisco do Sul' },
   { code: 'Santarém', label: 'Santarém' },
   { code: 'Itaqui', label: 'Itaqui' },
+  { code: 'Itacoatiara', label: 'Itacoatiara' },
   { code: 'Vitória', label: 'Vitória' },
 ]
+// The same list for screens that offer the ports in a plain field (Operations)
+export const PORT_NAMES = PORTS.map(p => p.code)
 
 // The list spelling for whatever was typed: "santarem" -> "Santarém",
 // "pgua" -> "Paranaguá". A port that is not on the list is returned trimmed,
