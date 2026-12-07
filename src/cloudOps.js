@@ -73,18 +73,31 @@ export async function opsLoadAll() {
   // Invoice tables: each read stands alone, so Operations still opens if the
   // invoice SQL has not been run yet (invoicesReady tells the screens).
   const safe = async q => { try { const { data, error } = await q; return error ? null : (data || []) } catch { return null } }
-  const [invoices, issues, presets, settingsRows] = await Promise.all([
+  const [invoices, issues, presets, settingsRows, payments] = await Promise.all([
     safe(supabase.from('ops_invoices').select('*')),
     safe(supabase.from('ops_invoice_issues').select('*').order('created_at', { ascending: true })),
     safe(supabase.from('ops_invoice_presets').select('*').order('label', { ascending: true })),
     safe(supabase.from('ops_settings').select('*')),
+    safe(supabase.from('ops_payments').select('*')),
   ])
   const invoiceSettings = (settingsRows || []).find(r => r.key === 'invoice')?.value || {}
   return {
     shipments: sh.data || [], parcels: pa.data || [], sales, profiles,
     invoices: invoices || [], issues: issues || [], presets: presets || [], invoiceSettings,
     invoicesReady: invoices !== null && issues !== null && settingsRows !== null,
+    payments: payments || [], paymentsReady: payments !== null,
   }
+}
+
+// ── Payment tracking ──
+
+// Saves what ops typed on one lot's payment line; only the fields in `patch` change.
+// patch keys: terms, bl_date, docs_sent, received_on, received_amount ('' / null clears one).
+export async function opsSavePayment(parcelId, patch) {
+  const row = { parcel_id: parcelId, updated_at: new Date().toISOString() }
+  Object.entries(patch).forEach(([k, v]) => { row[k] = v === '' || v === undefined ? null : v })
+  const { error } = await supabase.from('ops_payments').upsert(row, { onConflict: 'parcel_id' })
+  if (error) throw error
 }
 
 // ── Invoices ──
@@ -232,6 +245,7 @@ export function opsErrorText(e, fallback) {
   if (/shipment_parcels_sale_id_key/.test(m)) return 'One of these sales is already allocated to a shipment. Reload and try again.'
   if (/ops_invoice_issues/.test(m) && /violates foreign key/.test(m)) return 'This sale has an issued invoice, so it stays on this vessel.'
   if (/violates foreign key/.test(m) && /shipment_parcels/.test(m)) return 'This shipment still has sales on it. Remove them first.'
+  if (/ops_payments/.test(m) && /does not exist|schema cache|could not find/i.test(m)) return 'Payment tracking is not set up in the database yet (run 12-operations-payment-tracking.sql).'
   if (/combine: (.+)/.test(m)) { const t = m.match(/combine: (.+)/)[1]; return t.charAt(0).toUpperCase() + t.slice(1) + '.' }
   if (/ops_combine_parcels|ops_uncombine_parcel|combined_into/.test(m)) return 'Combining sales is not set up in the database yet (run 11-operations-combine-lots.sql).'
   if (/unsold_|ops_split_parcel|null value in column "sale_id"|schema cache/.test(m)) return 'Lots and unsold volume are not set up in the database yet (run 7-operations-lots-unsold.sql).'

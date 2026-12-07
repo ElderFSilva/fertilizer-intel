@@ -6,8 +6,11 @@ import OpsShipmentDetail from './views/OpsShipmentDetail.jsx'
 import OpsInvoice from './views/OpsInvoice.jsx'
 import OpsInvoiceSettings from './views/OpsInvoiceSettings.jsx'
 import OpsActivity from './views/OpsActivity.jsx'
+import OpsPayments from './views/OpsPayments.jsx'
 import styles from './views/Ops.module.css'
 import { opsLoadAll, breakdownRows } from '../cloudOps.js'
+import { paymentLines } from '../opsPayments.js'
+import { todayYMD } from '../opsInvoice.js'
 
 // ── Operations environment ──
 // Used by the ops team (role 'ops') and by admin through the sidebar switch.
@@ -24,11 +27,12 @@ function labelForProfile(p) {
 }
 
 export default function Operations({ onLogout, role, onSwitchEnv }) {
-  const [view, setView] = useState('shipments')   // 'shipments' | 'unallocated' | 'detail' | 'invoice' | 'invsettings'
+  const [view, setView] = useState('shipments')   // 'shipments' | 'unallocated' | 'payments' | 'detail' | 'invoice' | 'activity' | 'invsettings'
   const [invoiceParcelId, setInvoiceParcelId] = useState(null)
   const [openId, setOpenId] = useState(null)
   const [target, setTarget] = useState('')        // shipment preselected on the allocation bar
-  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false })
+  const [payVessel, setPayVessel] = useState('')  // vessel preselected on the payment tracking filter
+  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false, payments: [], paymentsReady: false })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -49,7 +53,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
     return () => { active = false }
   }, [])
 
-  const { shipments, parcels, sales, profiles, invoices, issues, presets, invoiceSettings, invoicesReady } = data
+  const { shipments, parcels, sales, profiles, invoices, issues, presets, invoiceSettings, invoicesReady, payments, paymentsReady } = data
 
   const saleById = useMemo(() => {
     const m = {}; sales.forEach(s => { m[s.id] = s }); return m
@@ -70,6 +74,11 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
     return sales.filter(s => !taken.has(s.id))
   }, [sales, parcels])
 
+  // Every lot's payment line (status, due date, delay) — the payment tracking tab, the
+  // overdue count on the menu and the Payment Tracking sheet of the Excel export
+  const payLines = useMemo(() => paymentLines(shipments, rowsByShipment, payments, invoices, todayYMD()), [shipments, rowsByShipment, payments, invoices])
+  const payByParcel = useMemo(() => { const m = {}; payLines.forEach(l => { m[l.parcelId] = l }); return m }, [payLines])
+
   const traderNames = useMemo(() => {
     const m = {}
     profiles.forEach(p => { if (p?.id) m[p.id] = labelForProfile(p) })
@@ -79,7 +88,8 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
   function openShipment(id) { setOpenId(id); setView('detail') }
   function openInvoice(parcelId) { setInvoiceParcelId(parcelId); setView('invoice') }
   function goAllocate(shipmentId) { setTarget(shipmentId || ''); setView('unallocated') }
-  function nav(v) { setTarget(''); setView(v) }
+  function goPayments(shipmentId) { setPayVessel(shipmentId || ''); setView('payments') }
+  function nav(v) { setTarget(''); setPayVessel(''); setView(v) }
 
   const openShipmentRow = shipments.find(s => s.id === openId)
   const invoiceParcel = parcels.find(p => p.id === invoiceParcelId)
@@ -104,9 +114,10 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
         role={role}
         env="ops"
         onSwitchEnv={onSwitchEnv}
-        badges={{ unallocated: unallocated.length }}
+        badges={{ unallocated: unallocated.length, payments: payLines.filter(l => l.overdue).length }}
       />
-      <main className={styles.main}>
+      {/* the payment table has 11 columns: it gets a wider page than the other screens */}
+      <main className={styles.main} style={view === 'payments' ? { maxWidth: 1560, paddingLeft: 28, paddingRight: 28 } : undefined}>
         {error && <div className={styles.errorBar}>{error}</div>}
         {view === 'shipments' && (
           <OpsShipments
@@ -133,6 +144,8 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             invoices={invoices}
             issues={issues}
             invoiceCtx={{ parcels, saleById, presets, settings: invoiceSettings }}
+            payByParcel={payByParcel}
+            onPayments={() => goPayments(openShipmentRow.id)}
             onInvoice={openInvoice}
           />
         )}
@@ -153,6 +166,19 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             onBack={() => openShipment(invoiceShipment.id)}
             onChanged={reload}
             onSettings={() => setView('invsettings')}
+          />
+        )}
+        {view === 'payments' && (
+          <OpsPayments
+            key={payVessel}
+            shipments={shipments}
+            rowsByShipment={rowsByShipment}
+            payments={payments}
+            invoices={invoices}
+            ready={paymentsReady}
+            initialVessel={payVessel}
+            onOpenShipment={openShipment}
+            onChanged={reload}
           />
         )}
         {view === 'activity' && (

@@ -9,7 +9,7 @@ import { invoiceTabsForExport } from '../../opsInvoice.js'
 // several sales can be combined into one lot, and unsold volume can be added as
 // a row of its own. Quantities and prices
 // changed here are written onto the trader's sale by the database.
-export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice, invoiceCtx }) {
+export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice, invoiceCtx, payByParcel = {}, onPayments }) {
   const initial = { vessel: shipment.vessel || '', laycan: shipment.laycan || '', status: shipment.status || 'open' }
   const [form, setForm] = useState(initial)
   const [busy, setBusy] = useState(false)
@@ -167,7 +167,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
           <p className={styles.sub}>{shipment.laycan ? `Laycan ${shipment.laycan} · ` : ''}{ports.join(' – ') || 'No discharge port yet'} · {rows.length} lot{rows.length !== 1 ? 's' : ''} · {fmtN(totTons)} t · USD {fmtN(totUsd)}</p>
         </div>
         <div className={styles.headerBtns}>
-          <button className={styles.ghost} onClick={() => exportWorkbookXlsx(shipment, rows, { invoices, issues, invoiceTabs: invoiceCtx ? invoiceTabsForExport({ shipment, rows, invoices, issues, ...invoiceCtx }) : [] }).catch(() => setError('Could not create the Excel file. Reload the page and try again.'))} disabled={!rows.length}>Export to Excel</button>
+          <button className={styles.ghost} onClick={() => exportWorkbookXlsx(shipment, rows, { invoices, issues, payments: payByParcel, invoiceTabs: invoiceCtx ? invoiceTabsForExport({ shipment, rows, invoices, issues, ...invoiceCtx }) : [] }).catch(() => setError('Could not create the Excel file. Reload the page and try again.'))} disabled={!rows.length}>Export to Excel</button>
+          {onPayments && <button className={styles.ghost} title="Payment tracking of this vessel" onClick={onPayments} disabled={!rows.some(r => !r.unsold)}>Payments</button>}
           <button className={styles.ghost} onClick={() => { setUnsold({ product: '', tons: '', load_port: loads.length === 1 ? loads[0] : '', port: ports.length === 1 ? ports[0] : '', ref: '' }); setError('') }}>+ Add unsold volume</button>
           <button className={styles.ghost} onClick={onAllocate}>+ Allocate sales</button>
         </div>

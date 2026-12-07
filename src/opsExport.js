@@ -56,10 +56,11 @@ function excelDate(ymd) {
 
 // Builds the .xlsx as a Blob.
 //   rows     — the cargo breakdown rows of the shipment page
-//   invoices — the saved invoices (payment terms and BL date come from them)
+//   invoices — the saved invoices (payment terms and BL date start from them)
 //   issues   — the invoices issued (a proforma / commercial issued shows as "Pending Approval")
 //   invoiceTabs — [{ parcelId, model, issued }] from invoiceTabsForExport(): one invoice tab each
-export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices = [], issues = [], invoiceTabs = [] } = {}) {
+//   payments — { parcelId: payment line } from paymentLines(): what ops typed on the payment tracking tab
+export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices = [], issues = [], invoiceTabs = [], payments = {} } = {}) {
   const zip = await JSZip.loadAsync(templateData)
   const read = name => zip.file(name).async('string')
   const put = (name, text) => zip.file(name, text, { createFolders: false })
@@ -89,6 +90,7 @@ export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices
   const lines = rows.map((r, i) => {
     const inv = invoices.find(x => x.parcel_id === r.parcel?.id)?.data || {}
     const mine = issues.filter(x => x.parcel_id === r.parcel?.id)
+    const pay = payments[r.parcel?.id] || {}
     return {
       unsold: !!r.unsold,
       client: r.unsold ? 'Unsold' : r.client,
@@ -99,8 +101,12 @@ export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices
       tons: Number(r.tons) || 0,
       price: r.unsold ? null : (Number(r.price) || 0),
       cbRow: 8 + i,                                   // its row on the Cargo Breakdown sheet
-      terms: termsText(inv.payment_terms),
-      blDate: excelDate(inv.bl_date),
+      terms: pay.terms || termsText(inv.payment_terms),
+      blDate: excelDate(pay.blDate || inv.bl_date),
+      docsSent: excelDate(pay.docsSent),
+      receivedOn: excelDate(pay.receivedOn),
+      // the workbook's status formula knows Paid / Overdue / Pending; these two cases it cannot work out
+      payStatus: pay.status === 'Partial' ? 'Partial' : pay.status === 'Paid' && !pay.receivedOn ? 'Paid' : '',
       proforma: mine.some(x => x.kind === 'proforma'),
       commercial: mine.some(x => x.kind === 'commercial'),
     }
@@ -197,10 +203,10 @@ export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices
       out.push(`<row r="${r}" spans="2:11">`
         + cs(`B${r}`, S.data[0], l?.client) + cs(`C${r}`, S.data[1], l?.ref)
         + (l ? cf(`D${r}`, S.data[2], `'Cargo Breakdown'!I${l.cbRow}`, l.tons * (l.price || 0)) : `<c r="D${r}" s="${S.data[2]}"/>`)
-        + cf(`E${r}`, S.data[3], `IF(J${r}<>"","Paid",IF(TODAY()>I${r},"Overdue","Pending"))`, null)
-        + cs(`F${r}`, S.data[4], l?.terms) + cn(`G${r}`, S.data[5], l?.blDate ?? null) + `<c r="H${r}" s="${S.data[6]}"/>`
+        + (l?.payStatus ? cs(`E${r}`, S.data[3], l.payStatus) : cf(`E${r}`, S.data[3], `IF(J${r}<>"","Paid",IF(TODAY()>I${r},"Overdue","Pending"))`, null))
+        + cs(`F${r}`, S.data[4], l?.terms) + cn(`G${r}`, S.data[5], l?.blDate ?? null) + cn(`H${r}`, S.data[6], l?.docsSent ?? null)
         + cf(`I${r}`, S.data[7], `IF(F${r}="CAD",H${r}+3,IF(F${r}="30 Days from BL Date",G${r}+30,IF(F${r}="15 Days from BL Date",G${r}+15,IF(F${r}="10 Days from BL Date",G${r}+10,""))))`, null)
-        + `<c r="J${r}" s="${S.data[8]}"/>`
+        + cn(`J${r}`, S.data[8], l?.receivedOn ?? null)
         + cf(`K${r}`, S.data[9], `IF(J${r}<>"",MAX(0,J${r}-I${r}),IF(AND(J${r}="",TODAY()>I${r}),TODAY()-I${r},""))`, null) + '</row>')
     }
     put('xl/worksheets/sheet4.xml', (await read('xl/worksheets/sheet4.xml')).replaceAll('{{LAST_ROW}}', String(lastSold)).replace('{{ROWS}}', out.join('')))

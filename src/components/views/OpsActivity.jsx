@@ -73,6 +73,15 @@ function describe(e, ctx) {
     return `Issued ${n.kind} invoice ${n.number || ''}${n.client ? ` · ${n.client}` : ''} · ${fmtQ(n.quantity)} t @ ${fmtP(n.cfr)} · USD ${fmtN(n.total)}`
   }
 
+  if (e.tbl === 'ops_payments') {
+    const p = ctx.parcelById[row.parcel_id]
+    const name = p ? `${lotName(p)} on ${vesselOf(p.shipment_id)}` : 'a removed lot'
+    if (e.op === 'DELETE') return `Payment line of ${name} removed`
+    const LBL = { terms: 'payment terms', bl_date: 'BL date', docs_sent: 'docs sent date', received_on: 'payment received date', received_amount: 'amount received' }
+    const parts = Object.keys(LBL).filter(k => changed(o, n, k)).map(k => `${LBL[k]} ${q(o[k])} → ${q(n[k])}`)
+    return `Payment of ${name}: ${parts.join(', ') || 'saved'}`
+  }
+
   if (e.tbl === 'ops_settings') {
     const keys = Object.keys({ ...(o.value || {}), ...(n.value || {}) }).filter(k => changed(o.value, n.value, k))
     return `Changed the invoice settings${keys.length ? `: ${keys.join(', ').replace(/_/g, ' ')}` : ''}`
@@ -80,7 +89,7 @@ function describe(e, ctx) {
   return `${e.tbl} ${e.op.toLowerCase()}`
 }
 
-const AREA = { shipments: 'Shipment', shipment_parcels: 'Cargo', sales: 'Sale', ops_invoices: 'Invoice', ops_invoice_issues: 'Invoice issued', ops_settings: 'Settings' }
+const AREA = { shipments: 'Shipment', shipment_parcels: 'Cargo', sales: 'Sale', ops_invoices: 'Invoice', ops_invoice_issues: 'Invoice issued', ops_settings: 'Settings', ops_payments: 'Payment' }
 
 function fmtWhen(ts) {
   const d = new Date(ts)
