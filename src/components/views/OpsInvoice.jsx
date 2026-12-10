@@ -1,5 +1,6 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import styles from './Ops.module.css'
+import Suggest from './Suggest.jsx'
 import { opsSaveInvoice, opsIssueInvoice, opsSetLot, opsErrorText, num, fmtN, fmtP, fmtQ } from '../../cloudOps.js'
 import { PAYMENT_TERMS, INVOICE_PAGE, invoiceBanks, bankFor, prefillInvoice, buildInvoiceModel, missingForIssue, renderInvoiceHTML, printInvoice, todayYMD, fmtInvDate } from '../../opsInvoice.js'
 
@@ -7,7 +8,7 @@ import { PAYMENT_TERMS, INVOICE_PAGE, invoiceBanks, bankFor, prefillInvoice, bui
 // exists. Client, product, discharge port and vessel are the sale's own.
 // Quantity and CFR price default to the sale's, and ops may override them for
 // this invoice only — the trader's sale is never changed.
-export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, invoices, issues, presets, settings, ready, onBack, onChanged, onSettings, lot }) {
+export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, invoices, issues, presets, settings, ready, onBack, onChanged, onSettings, lot, suggest = {} }) {
   const saved = invoices.find(i => i.parcel_id === parcel.id)
   const myIssues = issues.filter(i => i.parcel_id === parcel.id)
 
@@ -172,7 +173,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
   const txt = (key, label, ph, cls = '') => (
     <div className={`${styles.field} ${cls}`}>
       <label className={styles.label}>{label}</label>
-      <input className={styles.input} placeholder={ph || ''} value={form[key] ?? ''} onChange={e => set(key, e.target.value)} />
+      <Suggest options={suggest[key]} className={styles.input} placeholder={ph || ''} value={form[key] ?? ''} onChange={v => set(key, v)} />
     </div>
   )
   // As originally sold by the trader (kept on the sale when ops changes the figures)
@@ -239,16 +240,15 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
             <div className={styles.gridForm}>
               <div className={styles.field}>
                 <label className={styles.label}>Consignee (name, address, CNPJ)</label>
-                <textarea className={styles.textarea} rows={6} value={form.consignee} onChange={e => set('consignee', e.target.value)} />
+                <Suggest multiline options={suggest.consignee} className={styles.textarea} rows={6} value={form.consignee} onChange={v => set('consignee', v)} />
               </div>
               <div className={styles.field}>
                 <label className={styles.label}>Buyer · leave empty when same as consignee</label>
-                <textarea className={styles.textarea} rows={6} placeholder="same as consignee" value={form.buyer} onChange={e => set('buyer', e.target.value)} />
+                <Suggest multiline options={suggest.buyer} className={styles.textarea} rows={6} placeholder="same as consignee" value={form.buyer} onChange={v => set('buyer', v)} />
               </div>
               <div className={styles.field}>
                 <label className={styles.label}>Payment terms</label>
-                <input className={styles.input} list="ops-payment-terms" value={form.payment_terms} onChange={e => set('payment_terms', e.target.value)} />
-                <datalist id="ops-payment-terms">{PAYMENT_TERMS.map(t => <option key={t} value={t} />)}</datalist>
+                <Suggest options={suggest.payment_terms || PAYMENT_TERMS} className={styles.input} value={form.payment_terms} onChange={v => set('payment_terms', v)} />
               </div>
               {txt('payment_method', 'Payment method')}
               {txt('buyer_ref', 'Buyer ref', 'e.g. IMP 043/26')}
@@ -261,10 +261,11 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               </div>
               <div className={`${styles.field} ${styles.span2}`}>
                 <label className={styles.label}>Bank details as printed · can be changed by hand for this invoice</label>
-                <textarea
+                <Suggest
+                  multiline options={suggest.bank_text}
                   className={styles.textarea} rows={6}
                   value={(form.bank_text || '').trim() ? form.bank_text : savedBankInfo}
-                  onChange={e => set('bank_text', e.target.value === savedBankInfo ? '' : e.target.value)}
+                  onChange={v => set('bank_text', v === savedBankInfo ? '' : v)}
                 />
                 {(form.bank_text || '').trim() && (
                   <span className={styles.warn}>
@@ -300,11 +301,11 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               {txt('ncm', 'NCM', 'e.g. 3102.21.00')}
               <div className={styles.field}>
                 <label className={styles.label}>Manufacturer (name and address)</label>
-                <textarea className={styles.textarea} rows={3} value={form.manufacturer} onChange={e => set('manufacturer', e.target.value)} />
+                <Suggest multiline options={suggest.manufacturer} className={styles.textarea} rows={3} value={form.manufacturer} onChange={v => set('manufacturer', v)} />
               </div>
               <div className={`${styles.field} ${styles.span2}`}>
                 <label className={styles.label}>Description of goods</label>
-                <textarea className={styles.textarea} rows={5} value={form.description} onChange={e => set('description', e.target.value)} />
+                <Suggest multiline options={suggest.description} className={styles.textarea} rows={5} value={form.description} onChange={v => set('description', v)} />
               </div>
             </div>
           </div>

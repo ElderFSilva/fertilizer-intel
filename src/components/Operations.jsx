@@ -10,7 +10,9 @@ import OpsPayments from './views/OpsPayments.jsx'
 import styles from './views/Ops.module.css'
 import { opsLoadAll, breakdownRows } from '../cloudOps.js'
 import { paymentLines } from '../opsPayments.js'
-import { todayYMD } from '../opsInvoice.js'
+import { todayYMD, PAYMENT_TERMS } from '../opsInvoice.js'
+import { opsSuggestions } from '../opsSuggest.js'
+import { PORT_NAMES } from './views/PortSelect.jsx'
 
 // ── Operations environment ──
 // Used by the ops team (role 'ops') and by admin through the sidebar switch.
@@ -79,6 +81,12 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
   const payLines = useMemo(() => paymentLines(shipments, rowsByShipment, payments, invoices, todayYMD()), [shipments, rowsByShipment, payments, invoices])
   const payByParcel = useMemo(() => { const m = {}; payLines.forEach(l => { m[l.parcelId] = l }); return m }, [payLines])
 
+  // What the typed fields offer: everything typed in them before (see opsSuggest.js)
+  const suggest = useMemo(() => ({
+    ...opsSuggestions({ shipments, parcels, sales, invoices, presets, settings: invoiceSettings, extra: { ports: PORT_NAMES, paymentTerms: PAYMENT_TERMS } }),
+    parcels,
+  }), [shipments, parcels, sales, invoices, presets, invoiceSettings])
+
   const traderNames = useMemo(() => {
     const m = {}
     profiles.forEach(p => { if (p?.id) m[p.id] = labelForProfile(p) })
@@ -103,7 +111,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
     )
   }
 
-  const allocProps = { unallocated, shipments, parcelsByShipment, traderNames, onDone: reload, onOpenShipment: openShipment }
+  const allocProps = { unallocated, shipments, parcelsByShipment, traderNames, suggest, onDone: reload, onOpenShipment: openShipment }
 
   return (
     <div className={styles.layout}>
@@ -124,6 +132,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             shipments={shipments}
             rowsByShipment={rowsByShipment}
             unallocated={unallocated}
+            suggest={suggest}
             onOpen={openShipment}
             onChanged={reload}
             allocProps={allocProps}
@@ -145,6 +154,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             issues={issues}
             invoiceCtx={{ parcels, saleById, presets, settings: invoiceSettings }}
             payByParcel={payByParcel}
+            suggest={suggest}
             onPayments={() => goPayments(openShipmentRow.id)}
             onInvoice={openInvoice}
           />
@@ -154,6 +164,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             key={invoiceParcel.id}
             parcel={invoiceParcel}
             lot={(rowsByShipment[invoiceShipment.id] || []).find(r => r.parcel.id === invoiceParcel.id)}
+            suggest={suggest.invoice}
             shipment={invoiceShipment}
             sale={saleById[invoiceParcel.sale_id] || null}
             parcels={parcels}

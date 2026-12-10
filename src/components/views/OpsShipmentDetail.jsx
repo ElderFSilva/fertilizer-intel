@@ -1,5 +1,7 @@
 import { useState, Fragment } from 'react'
 import styles from './Ops.module.css'
+import Suggest from './Suggest.jsx'
+import { nextRefs, distinct } from '../../opsSuggest.js'
 import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsCombineParcels, opsUncombineParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
 import { exportWorkbookXlsx } from '../../opsExport.js'
 import { invoiceTabsForExport } from '../../opsInvoice.js'
@@ -10,7 +12,7 @@ import { PORT_NAMES, canonicalPort } from './PortSelect.jsx'
 // several sales can be combined into one lot, and unsold volume can be added as
 // a row of its own. Quantities and prices
 // changed here are written onto the trader's sale by the database.
-export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice, invoiceCtx, payByParcel = {}, onPayments }) {
+export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice, invoiceCtx, payByParcel = {}, onPayments, suggest = {} }) {
   const initial = { vessel: shipment.vessel || '', laycan: shipment.laycan || '', status: shipment.status || 'open' }
   const [form, setForm] = useState(initial)
   const [busy, setBusy] = useState(false)
@@ -35,6 +37,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
   const issuedOn = r => ['proforma', 'commercial'].includes(invoiceStage(r.parcel.id, invoices, issues))
   const combinable = r => rows.filter(x => x !== r && !x.unsold && x.sale && same(x.client, r.client) && same(x.product, r.product) && same(x.port, r.port) && !issuedOn(x))
   const productNames = [...new Set(rows.map(r => r.product).filter(Boolean))]
+  // the next free number of each reference series already used on this vessel
+  const refOptions = nextRefs(suggest.parcels, shipment.id)
   const totTons = rows.reduce((a, r) => a + r.tons, 0)
   const totUsd = rows.reduce((a, r) => a + r.total, 0)
   const ports = [...new Set(rows.map(r => r.port).filter(Boolean))]
@@ -179,7 +183,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
         <div className={styles.grid3}>
           <div className={styles.field}>
             <label className={styles.label}>Vessel name · renaming updates every allocated sale</label>
-            <input className={styles.input} value={form.vessel} onChange={e => set('vessel', e.target.value)} />
+            <Suggest options={suggest.vessel} className={styles.input} value={form.vessel} onChange={v => set('vessel', v)} />
           </div>
           <div className={styles.field}>
             <label className={styles.label}>Laycan</label>
@@ -228,8 +232,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
           <div className={styles.grid5}>
             <div className={styles.field}>
               <label className={styles.label}>Product *</label>
-              <input className={styles.input} list="ops-unsold-products" placeholder="e.g. Amsul GR" value={unsold.product} onChange={e => setUnsold(u => ({ ...u, product: e.target.value }))} autoFocus />
-              <datalist id="ops-unsold-products">{productNames.map(p => <option key={p} value={p} />)}</datalist>
+              <Suggest options={distinct(productNames, suggest.product)} className={styles.input} placeholder="e.g. Amsul GR" value={unsold.product} onChange={v => setUnsold(u => ({ ...u, product: v }))} autoFocus />
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Tons *</label>
@@ -237,16 +240,15 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Load port</label>
-              <input className={styles.input} value={unsold.load_port} onChange={e => setUnsold(u => ({ ...u, load_port: e.target.value }))} />
+              <Suggest options={suggest.loadPort} className={styles.input} value={unsold.load_port} onChange={v => setUnsold(u => ({ ...u, load_port: v }))} />
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Discharge port</label>
-              <input className={styles.input} list="ops-unsold-ports" value={unsold.port} onChange={e => setUnsold(u => ({ ...u, port: e.target.value }))} onBlur={e => setUnsold(u => (u ? { ...u, port: canonicalPort(e.target.value) } : u))} />
-              <datalist id="ops-unsold-ports">{PORT_NAMES.map(p => <option key={p} value={p} />)}</datalist>
+              <Suggest options={distinct(PORT_NAMES, suggest.port)} className={styles.input} value={unsold.port} onChange={v => setUnsold(u => ({ ...u, port: v }))} onBlur={e => setUnsold(u => (u ? { ...u, port: canonicalPort(e.target.value) } : u))} />
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Reference</label>
-              <input className={styles.input} placeholder="optional" value={unsold.ref} onChange={e => setUnsold(u => ({ ...u, ref: e.target.value }))} />
+              <Suggest options={refOptions} className={styles.input} placeholder="optional" value={unsold.ref} onChange={v => setUnsold(u => ({ ...u, ref: v }))} />
             </div>
           </div>
           <div className={styles.formRow}>
@@ -299,7 +301,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                   <tr className={styles.tr}>
                     <td className={styles.td} style={{ fontWeight: 700 }}>{r.unsold ? <span className={`${styles.pill} ${styles.pillTbn}`} style={{ marginLeft: 0 }}>UNSOLD</span> : r.client}</td>
                     <td className={styles.td}>
-                      <input
+                      <Suggest
+                        options={refOptions}
                         key={`${r.parcel.id}-no-${r.parcel.parcel_no || ''}`}
                         className={`${styles.cell} ${styles.cellNo}`}
                         defaultValue={r.parcel.parcel_no || ''}
@@ -310,7 +313,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       />
                     </td>
                     <td className={styles.td}>
-                      <input
+                      <Suggest
+                        options={suggest.loadPort}
                         key={`${r.parcel.id}-lp-${r.parcel.load_port || ''}`}
                         className={`${styles.cell} ${styles.cellPort}`}
                         defaultValue={r.parcel.load_port || ''}
@@ -459,7 +463,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                           <span>Split {r.unsold ? 'unsold volume' : r.client} · {fmtQ(r.tons)} t → new lot of</span>
                           <input className={`${styles.input} ${styles.splitInput}`} inputMode="decimal" placeholder="tons" autoFocus value={split.qty} onChange={e => setSplit(s => ({ ...s, qty: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') doSplit() }} />
                           <span>reference</span>
-                          <input className={`${styles.input} ${styles.splitRef}`} placeholder="e.g. LG261101-5" value={split.ref} onChange={e => setSplit(s => ({ ...s, ref: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') doSplit() }} />
+                          <Suggest options={refOptions} className={`${styles.input} ${styles.splitRef}`} placeholder="e.g. LG261101-5" value={split.ref} onChange={v => setSplit(s => ({ ...s, ref: v }))} onKeyDown={e => { if (e.key === 'Enter') doSplit() }} />
                           <span className={styles.dim}>this row keeps {num(split.qty) > 0 && num(split.qty) < r.tons ? fmtQ(r.tons - num(split.qty)) : '…'} t</span>
                           <button className={styles.btn} onClick={doSplit} disabled={busy}>Split</button>
                           <button className={styles.ghost} onClick={() => { setSplit(null); setError('') }} disabled={busy}>Cancel</button>

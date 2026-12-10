@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import styles from './Ops.module.css'
+import Suggest from './Suggest.jsx'
+import { nextRefs } from '../../opsSuggest.js'
 import { opsCreateShipment, opsAllocate, opsErrorText, normVessel, num, fmtN, fmtSaleDate, saleDateOf, laycanOptions, guessLaycan, shipmentLabel, byLaycan } from '../../cloudOps.js'
 
 const NEW = '__new__'
@@ -7,7 +9,7 @@ const NEW = '__new__'
 // Every sale not yet on a shipment, grouped by the vessel text the trader
 // typed (e.g. "TBN November"). Ops ticks sales, allocates them to a vessel and
 // types each sale's own reference.
-export default function OpsUnallocated({ unallocated, shipments, parcelsByShipment, traderNames, onDone, onOpenShipment, initialTarget = '', standalone = false }) {
+export default function OpsUnallocated({ unallocated, shipments, parcelsByShipment, traderNames, onDone, onOpenShipment, initialTarget = '', standalone = false, suggest }) {
   const [selected, setSelected] = useState(() => new Set())
   const [target, setTarget] = useState(initialTarget)
   const [loadPort, setLoadPort] = useState('')
@@ -185,7 +187,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
               <>
                 <div className={styles.allocField}>
                   <label className={styles.label}>Vessel name *</label>
-                  <input className={styles.input} placeholder="e.g. MV COTINGA or TBN December" value={newShip.vessel} onChange={e => setN('vessel', e.target.value)} />
+                  <Suggest options={suggest?.vessel} className={styles.input} placeholder="e.g. MV COTINGA or TBN December" value={newShip.vessel} onChange={v => setN('vessel', v)} />
                 </div>
                 <div className={styles.allocField}>
                   <label className={styles.label}>Laycan *</label>
@@ -198,7 +200,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
             )}
             <div className={styles.allocField}>
               <label className={styles.label}>Load port</label>
-              <input className={styles.input} placeholder="e.g. Taizhou" value={loadPort} onChange={e => setLoadPort(e.target.value)} />
+              <Suggest options={suggest?.loadPort} className={styles.input} placeholder="e.g. Taizhou" value={loadPort} onChange={setLoadPort} />
             </div>
             <button className={styles.btn} onClick={allocate} disabled={busy}>{busy ? 'Allocating…' : 'Allocate'}</button>
             <button className={styles.ghost} onClick={() => { setSelected(new Set()); setRefs({}); setError('') }} disabled={busy}>Clear</button>
@@ -208,7 +210,10 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
             {orderedSelected.map(s => (
               <div key={s.id} className={styles.refRow}>
                 <span><b>{s.client || '—'}</b> · {s.product || '—'} · {fmtN(num(s.volume))} t · {s.port || '—'} · {fmtSaleDate(saleDateOf(s))}</span>
-                <input className={styles.input} placeholder="e.g. LG261001-10" value={refs[s.id] || ''} onChange={e => setRefs(r => ({ ...r, [s.id]: e.target.value }))} />
+                <Suggest
+                  options={nextRefs(suggest?.parcels, target, orderedSelected.filter(x => x.id !== s.id).map(x => refs[x.id]))}
+                  className={styles.input} placeholder="e.g. LG261001-10" value={refs[s.id] || ''} onChange={v => setRefs(r => ({ ...r, [s.id]: v }))}
+                />
               </div>
             ))}
           </div>

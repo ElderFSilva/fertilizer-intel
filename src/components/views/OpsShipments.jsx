@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import styles from './Ops.module.css'
+import Suggest from './Suggest.jsx'
 import OpsUnallocated from './OpsUnallocated.jsx'
 import { opsCreateShipment, opsErrorText, isTBN, num, fmtN, laycanOptions, byLaycan } from '../../cloudOps.js'
 
@@ -7,7 +8,7 @@ const EMPTY = { vessel: '', laycan: '' }
 
 // A shipment is a vessel. It is created with the vessel name (or the TBN name)
 // and a laycan month; sales are then allocated to it.
-export default function OpsShipments({ shipments, rowsByShipment, unallocated, onOpen, onChanged, allocProps }) {
+export default function OpsShipments({ shipments, rowsByShipment, unallocated, onOpen, onChanged, allocProps, suggest }) {
   const [showNew, setShowNew] = useState(false)
   const [form, setForm] = useState(EMPTY)
   const [busy, setBusy] = useState(false)
@@ -68,7 +69,7 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
           <div className={styles.grid3}>
             <div className={styles.field}>
               <label className={styles.label}>Vessel name *</label>
-              <input className={styles.input} placeholder="e.g. MV COTINGA or TBN December" value={form.vessel} onChange={e => set('vessel', e.target.value)} autoFocus />
+              <Suggest options={suggest?.vessel} className={styles.input} placeholder="e.g. MV COTINGA or TBN December" value={form.vessel} onChange={v => set('vessel', v)} autoFocus />
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Laycan *</label>
