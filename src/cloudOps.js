@@ -270,6 +270,8 @@ export function opsErrorText(e, fallback) {
 export const fmtN = n => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })
 export const fmtP = n => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })
 export const fmtQ = n => (Number(n) || 0).toLocaleString('en-US', { maximumFractionDigits: 3 })
+// Tons as shown everywhere in Operations: always 3 decimals (64,160.000), the precision of a BL quantity
+export const fmtT = n => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
 
 export function fmtSaleDate(d) {
   if (!d) return '—'

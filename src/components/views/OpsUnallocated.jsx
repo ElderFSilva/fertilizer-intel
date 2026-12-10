@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import styles from './Ops.module.css'
 import Suggest from './Suggest.jsx'
 import { nextRefs } from '../../opsSuggest.js'
-import { opsCreateShipment, opsAllocate, opsErrorText, normVessel, num, fmtN, fmtSaleDate, saleDateOf, laycanOptions, guessLaycan, shipmentLabel, byLaycan } from '../../cloudOps.js'
+import { opsCreateShipment, opsAllocate, opsErrorText, normVessel, num, fmtT, fmtSaleDate, saleDateOf, laycanOptions, guessLaycan, shipmentLabel, byLaycan } from '../../cloudOps.js'
 
 const NEW = '__new__'
 
@@ -112,7 +112,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
         <header className={styles.header}>
           <div>
             <h1 className={styles.title}>Unallocated sales</h1>
-            <p className={styles.sub}>{unallocated.length} sale{unallocated.length !== 1 ? 's' : ''} not on a shipment · {fmtN(unallocated.reduce((a, s) => a + num(s.volume), 0))} t</p>
+            <p className={styles.sub}>{unallocated.length} sale{unallocated.length !== 1 ? 's' : ''} not on a shipment · {fmtT(unallocated.reduce((a, s) => a + num(s.volume), 0))} t</p>
           </div>
         </header>
       )}
@@ -141,7 +141,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
               <div className={styles.group} onClick={() => toggleGroup(g)}>
                 <input type="checkbox" className={styles.chk} checked={all} readOnly />
                 <span>Trader typed vessel: <b>{g.label}</b></span>
-                <span className={styles.groupCount}>{g.sales.length} sale{g.sales.length !== 1 ? 's' : ''} · {fmtN(g.sales.reduce((a, s) => a + num(s.volume), 0))} t</span>
+                <span className={styles.groupCount}>{g.sales.length} sale{g.sales.length !== 1 ? 's' : ''} · {fmtT(g.sales.reduce((a, s) => a + num(s.volume), 0))} t</span>
               </div>
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
@@ -152,7 +152,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
                         <td className={styles.td}>{fmtSaleDate(saleDateOf(s))}</td>
                         <td className={styles.td} style={{ fontWeight: 700 }}>{s.client || '—'}</td>
                         <td className={styles.td}>{s.product || '—'}</td>
-                        <td className={`${styles.td} ${styles.r}`}>{fmtN(num(s.volume))} t</td>
+                        <td className={`${styles.td} ${styles.r}`}>{fmtT(num(s.volume))} t</td>
                         <td className={`${styles.td} ${styles.r}`}>{s.donePrice || '—'}</td>
                         <td className={styles.td}>{s.port || '—'}</td>
                         <td className={styles.td}>{s.laycan || '—'}</td>
@@ -174,7 +174,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
       {selectedSales.length > 0 && (
         <div className={styles.allocBar}>
           <div className={styles.allocTop}>
-            <span className={styles.allocCount}>{selectedSales.length} selected · {fmtN(selTons)} t →</span>
+            <span className={styles.allocCount}>{selectedSales.length} selected · {fmtT(selTons)} t →</span>
             <div className={styles.allocField}>
               <label className={styles.label}>Allocate to vessel</label>
               <select className={styles.select} value={target} onChange={e => chooseTarget(e.target.value)}>
@@ -209,7 +209,7 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
             <label className={styles.label}>Reference for each sale</label>
             {orderedSelected.map(s => (
               <div key={s.id} className={styles.refRow}>
-                <span><b>{s.client || '—'}</b> · {s.product || '—'} · {fmtN(num(s.volume))} t · {s.port || '—'} · {fmtSaleDate(saleDateOf(s))}</span>
+                <span><b>{s.client || '—'}</b> · {s.product || '—'} · {fmtT(num(s.volume))} t · {s.port || '—'} · {fmtSaleDate(saleDateOf(s))}</span>
                 <Suggest
                   options={nextRefs(suggest?.parcels, target, orderedSelected.filter(x => x.id !== s.id).map(x => refs[x.id]))}
                   className={styles.input} placeholder="e.g. LG261001-10" value={refs[s.id] || ''} onChange={v => setRefs(r => ({ ...r, [s.id]: v }))}

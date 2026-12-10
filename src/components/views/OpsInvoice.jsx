@@ -1,7 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
 import styles from './Ops.module.css'
 import Suggest from './Suggest.jsx'
-import { opsSaveInvoice, opsIssueInvoice, opsSetLot, opsErrorText, num, fmtN, fmtP, fmtQ } from '../../cloudOps.js'
+import { opsSaveInvoice, opsIssueInvoice, opsSetLot, opsErrorText, num, fmtN, fmtP, fmtT } from '../../cloudOps.js'
 import { PAYMENT_TERMS, INVOICE_PAGE, invoiceBanks, bankFor, prefillInvoice, buildInvoiceModel, missingForIssue, renderInvoiceHTML, printInvoice, todayYMD, fmtInvDate } from '../../opsInvoice.js'
 
 // The invoice of one allocated sale: proforma first, commercial once the BL
@@ -191,7 +191,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
         <div>
           <div className={styles.crumb}><button className={styles.linkBtn} onClick={onBack}>Operations › Shipments › {shipment.vessel}</button> › {parcel.parcel_no || 'no reference yet'}</div>
           <h1 className={styles.title}>Invoice {parcel.parcel_no || ''}</h1>
-          <p className={styles.sub}>{sale?.client || '—'} · {fmtQ(invQty)} t {sale?.product || ''} · CFR {sale?.port || '—'} {fmtP(cfr)}</p>
+          <p className={styles.sub}>{sale?.client || '—'} · {fmtT(invQty)} t {sale?.product || ''} · CFR {sale?.port || '—'} {fmtP(cfr)}</p>
         </div>
         <button className={styles.ghost} onClick={onBack}>← Back to the shipment</button>
       </header>
@@ -222,9 +222,9 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               {ro('Total USD', fmtP(cfr * invQty))}
             </div>
             {combined
-              ? <span className={styles.warn}>This lot combines {combined.parts.length} sales ({combined.parts.map(x => `${fmtQ(x.tons)} t @ ${fmtP(x.price)}`).join(' + ')}). Quantity is their sum and price their average; change them on the shipment page, sale by sale.</span>
+              ? <span className={styles.warn}>This lot combines {combined.parts.length} sales ({combined.parts.map(x => `${fmtT(x.tons)} t @ ${fmtP(x.price)}`).join(' + ')}). Quantity is their sum and price their average; change them on the shipment page, sale by sale.</span>
               : overridden
-              ? <span className={styles.warn}>Originally sold as {fmtQ(saleQty)} t @ {fmtP(saleCfr)}{lots > 1 ? ` · this is one of ${lots} lots` : ''}. A change to quantity or price here also changes the cargo breakdown and the trader's sale.</span>
+              ? <span className={styles.warn}>Originally sold as {fmtT(saleQty)} t @ {fmtP(saleCfr)}{lots > 1 ? ` · this is one of ${lots} lots` : ''}. A change to quantity or price here also changes the cargo breakdown and the trader's sale.</span>
               : <span className={styles.note}>A change to quantity or price here also changes the cargo breakdown and the trader's sale.</span>}
           </div>
 
@@ -350,7 +350,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
                 <div className={styles.cardTitle} style={{ marginTop: 6 }}>Issued · kept exactly as issued</div>
                 {[...myIssues].reverse().map(i => (
                   <div key={i.id} className={styles.issueRow}>
-                    <span><b>{i.kind === 'commercial' ? 'Commercial' : 'Proforma'}</b> · {i.snapshot.number} · {fmtInvDate(i.issued_on)} · {fmtQ(i.snapshot.quantity)} t @ {fmtP(i.snapshot.cfr)} · USD {fmtN(i.snapshot.total)}</span>
+                    <span><b>{i.kind === 'commercial' ? 'Commercial' : 'Proforma'}</b> · {i.snapshot.number} · {fmtInvDate(i.issued_on)} · {fmtT(i.snapshot.quantity)} t @ {fmtP(i.snapshot.cfr)} · USD {fmtN(i.snapshot.total)}</span>
                     <button className={styles.small} style={{ marginLeft: 'auto' }} onClick={() => print(i.snapshot)}>Print / PDF</button>
                   </div>
                 ))}

@@ -75,7 +75,7 @@ export function exportSalesXlsx(sales, opts) {
     Object.keys(rows[0]).forEach(k => { total[k] = '' })
     total.Date = 'TOTAL'
     total.Client = `${n} sale${n === 1 ? '' : 's'}`
-    total['Volume (t)'] = +totalVol.toFixed(2)
+    total['Volume (t)'] = +totalVol.toFixed(3)
     total.Done = avgDone != null ? +avgDone.toFixed(1) : ''
     total.Vessel = avgDone != null ? 'avg done →' : ''
     XLSX.utils.sheet_add_json(ws, [total], { skipHeader: true, origin: -1 })
@@ -109,7 +109,7 @@ export function exportSalesPdf(sales, opts) {
   const cell = (k, v) => {
     if (v == null || v === '') return '—'
     if (k === 'Date') return fmtDate(v)
-    if (k === 'Volume (t)') return Number(v).toLocaleString('en-US', { maximumFractionDigits: 0 })
+    if (k === 'Volume (t)') return Number(v).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
     if (numCols.has(k)) return Number(v).toLocaleString('en-US', { maximumFractionDigits: 1 })
     return esc(v)
   }
@@ -139,7 +139,7 @@ export function exportSalesPdf(sales, opts) {
 <div class="sub">${esc(describeFilters(opts.filters || {}))} · exported ${todayYMD()} · ${rows.length} sale${rows.length === 1 ? '' : 's'}</div>
 <div class="stats">
   <div class="stat"><b>${stats ? stats.totalDeals : 0}</b><span>Deals</span></div>
-  <div class="stat"><b>${stats ? stats.totalVolume.toLocaleString('en-US', { maximumFractionDigits: 0 }) : 0}</b><span>Total volume (t)</span></div>
+  <div class="stat"><b>${stats ? stats.totalVolume.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 }) : 0}</b><span>Total volume (t)</span></div>
   <div class="stat"><b>${stats && stats.avgSpread != null ? stats.avgSpread.toFixed(1) : '—'}</b><span>Avg spread (offer−done)</span></div>
 </div>
 <table>
@@ -148,7 +148,7 @@ export function exportSalesPdf(sales, opts) {
     ${rows.map(r => `<tr>${cols.map(k => `<td class="${numCols.has(k) ? 'num' : ''}${k === 'Done' ? ' done' : ''}">${cell(k, r[k])}</td>`).join('')}</tr>`).join('')}
     ${rows.length ? `<tr class="total">${cols.map(k => {
       if (k === 'Date') return '<td>TOTAL</td>'
-      if (k === 'Volume (t)') return `<td class="num">${rows.reduce((a, r) => a + (r['Volume (t)'] || 0), 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}</td>`
+      if (k === 'Volume (t)') return `<td class="num">${rows.reduce((a, r) => a + (r['Volume (t)'] || 0), 0).toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td>`
       if (k === 'Done') { const d = rows.map(r => r.Done).filter(v => v != null); return `<td class="num done">${d.length ? 'avg ' + (d.reduce((a, b) => a + b, 0) / d.length).toFixed(1) : '—'}</td>` }
       return '<td></td>'
     }).join('')}</tr>` : ''}
@@ -157,7 +157,7 @@ export function exportSalesPdf(sales, opts) {
 ${stats && stats.productStats.length ? `
 <div class="prod"><h2>Per product</h2>
 <table><thead><tr><th>Product</th><th class="num">Volume (t)</th><th class="num">Deals</th><th class="num">Avg done</th></tr></thead>
-<tbody>${stats.productStats.map(p => `<tr><td>${esc(p.product)}</td><td class="num">${p.volume.toLocaleString('en-US', { maximumFractionDigits: 0 })}</td><td class="num">${p.deals}</td><td class="num">${p.avgDone ?? '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+<tbody>${stats.productStats.map(p => `<tr><td>${esc(p.product)}</td><td class="num">${p.volume.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td><td class="num">${p.deals}</td><td class="num">${p.avgDone ?? '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}
 <div class="foot">Use the browser's Print → Save as PDF.</div>
 <script>window.addEventListener('load', () => setTimeout(() => window.print(), 300))</script>
 </body></html>`

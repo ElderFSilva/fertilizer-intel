@@ -30,6 +30,13 @@ function formatVol(v) {
   return n.toLocaleString('en-US', { maximumFractionDigits: 0 })
 }
 
+// A sale's tons: always 3 decimals, the same figure Operations shows for the sale
+function formatTons(v) {
+  const n = parseFloat(v)
+  if (isNaN(n)) return v || '—'
+  return n.toLocaleString('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+}
+
 // Extract a numeric price target from a demand row's priceTarget string
 function targetNum(v) {
   return parseNum(v)
@@ -201,13 +208,13 @@ export default function ClientIntel({ client, calls, sales: salesProp, onClose }
                 <div key={i} className={styles.saleRow}>
                   <span className={styles.demandDate}>{formatDate(s.date || s.laycan)}</span>
                   <span className={styles.demandProduct}>{s.product || '—'}</span>
-                  <span className={styles.demandVol}>{formatVol(s.volume)} T</span>
+                  <span className={styles.demandVol}>{formatTons(s.volume)} T</span>
                   <span className={styles.demandPort}>{s.port || '—'}</span>
                   <span className={styles.saleDone}>{s.donePrice || '—'}</span>
                 </div>
               ))}
             </div>
-            <p className={styles.totalSold}>Total sold: <strong>{formatVol(totalSoldVolume)} T</strong> across {totalSales} deal{totalSales !== 1 ? 's' : ''}</p>
+            <p className={styles.totalSold}>Total sold: <strong>{formatTons(totalSoldVolume)} T</strong> across {totalSales} deal{totalSales !== 1 ? 's' : ''}</p>
           </div>
         )}
       </div>

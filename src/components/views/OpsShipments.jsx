@@ -2,7 +2,7 @@ import { useState } from 'react'
 import styles from './Ops.module.css'
 import Suggest from './Suggest.jsx'
 import OpsUnallocated from './OpsUnallocated.jsx'
-import { opsCreateShipment, opsErrorText, isTBN, num, fmtN, laycanOptions, byLaycan } from '../../cloudOps.js'
+import { opsCreateShipment, opsErrorText, isTBN, num, fmtN, fmtT, laycanOptions, byLaycan } from '../../cloudOps.js'
 
 const EMPTY = { vessel: '', laycan: '' }
 
@@ -93,10 +93,10 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
         </div>
         <div className={styles.statCard}>
           <div className={`${styles.statNum} ${unallocated.length ? styles.statAmber : ''}`}>{unallocated.length}</div>
-          <div className={styles.statLbl}>Unallocated sales · {fmtN(unallocTons)} t</div>
+          <div className={styles.statLbl}>Unallocated sales · {fmtT(unallocTons)} t</div>
         </div>
         <div className={styles.statCard}>
-          <div className={styles.statNum}>{fmtN(allocatedOpenTons)} t</div>
+          <div className={styles.statNum}>{fmtT(allocatedOpenTons)} t</div>
           <div className={styles.statLbl}>Allocated · open shipments</div>
         </div>
         <div className={styles.statCard}>
@@ -152,7 +152,7 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
                       <td className={styles.td}>{t.loads || '—'}</td>
                       <td className={styles.td}>{t.ports || '—'}</td>
                       <td className={`${styles.td} ${styles.r}`}>{t.n}</td>
-                      <td className={`${styles.td} ${styles.r}`}>{fmtN(t.tons)}</td>
+                      <td className={`${styles.td} ${styles.r}`}>{fmtT(t.tons)}</td>
                       <td className={`${styles.td} ${styles.r}`}>{fmtN(t.usd)}</td>
                       <td className={styles.td}><span className={`${styles.pill} ${s.status === 'closed' ? styles.pillClosed : styles.pillOpen}`}>{s.status}</span></td>
                       <td className={styles.td}><button className={styles.small} onClick={e => { e.stopPropagation(); onOpen(s.id) }}>Open</button></td>

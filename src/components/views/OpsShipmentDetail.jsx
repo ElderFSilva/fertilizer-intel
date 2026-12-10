@@ -2,7 +2,7 @@ import { useState, Fragment } from 'react'
 import styles from './Ops.module.css'
 import Suggest from './Suggest.jsx'
 import { nextRefs, distinct } from '../../opsSuggest.js'
-import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsCombineParcels, opsUncombineParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtQ, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
+import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsCombineParcels, opsUncombineParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtT, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
 import { exportWorkbookXlsx } from '../../opsExport.js'
 import { invoiceTabsForExport } from '../../opsInvoice.js'
 import { PORT_NAMES, canonicalPort } from './PortSelect.jsx'
@@ -112,7 +112,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
     const row = rowOf[split.id]
     const qty = num(split.qty)
     if (!(qty > 0)) { setError('Type the quantity of the new lot.'); return }
-    if (qty >= row.tons) { setError(`The new lot must be smaller than this row (${fmtQ(row.tons)} t).`); return }
+    if (qty >= row.tons) { setError(`The new lot must be smaller than this row (${fmtT(row.tons)} t).`); return }
     setBusy(true); setError('')
     try {
       await opsSplitParcel(row.parcel.id, qty, Math.round((row.tons - qty) * 1000) / 1000, split.ref)
@@ -169,7 +169,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
         <div>
           <div className={styles.crumb}><button className={styles.linkBtn} onClick={onBack}>Operations › Shipments</button> › {shipment.vessel}</div>
           <h1 className={styles.title}>{shipment.vessel}{isTBN(shipment.vessel) && <span className={`${styles.pill} ${styles.pillTbn}`} style={{ verticalAlign: 'middle' }}>TBN</span>}</h1>
-          <p className={styles.sub}>{shipment.laycan ? `Laycan ${shipment.laycan} · ` : ''}{ports.join(' – ') || 'No discharge port yet'} · {rows.length} lot{rows.length !== 1 ? 's' : ''} · {fmtN(totTons)} t · USD {fmtN(totUsd)}</p>
+          <p className={styles.sub}>{shipment.laycan ? `Laycan ${shipment.laycan} · ` : ''}{ports.join(' – ') || 'No discharge port yet'} · {rows.length} lot{rows.length !== 1 ? 's' : ''} · {fmtT(totTons)} t · USD {fmtN(totUsd)}</p>
         </div>
         <div className={styles.headerBtns}>
           <button className={styles.ghost} onClick={() => exportWorkbookXlsx(shipment, rows, { invoices, issues, payments: payByParcel, invoiceTabs: invoiceCtx ? invoiceTabsForExport({ shipment, rows, invoices, issues, ...invoiceCtx }) : [] }).catch(() => setError('Could not create the Excel file. Reload the page and try again.'))} disabled={!rows.length}>Export to Excel</button>
@@ -327,7 +327,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                     <td className={styles.td}>{r.product || '—'}</td>
                     {r.combined ? (
                       <>
-                        <td className={`${styles.td} ${styles.r}`} style={{ fontWeight: 700 }}>{fmtQ(r.tons)}<div className={styles.soldNote}>{r.parts.length} sales combined</div></td>
+                        <td className={`${styles.td} ${styles.r}`} style={{ fontWeight: 700 }}>{fmtT(r.tons)}<div className={styles.soldNote}>{r.parts.length} sales combined</div></td>
                         <td className={`${styles.td} ${styles.r}`} style={{ fontWeight: 700 }}>{fmtP(r.price)}{r.parts.some(x => x.price !== r.parts[0].price) && <div className={styles.soldNote}>average</div>}</td>
                       </>
                     ) : (
@@ -336,15 +336,15 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       <input
                         key={`${r.parcel.id}-q-${r.tons}`}
                         className={`${styles.cell} ${styles.cellQty}`}
-                        defaultValue={fmtQ(r.tons)}
+                        defaultValue={fmtT(r.tons)}
                         inputMode="decimal"
                         title="Final quantity — a change here also updates the trader's sale"
                         onBlur={e => saveParcel(r.parcel, 'final_qty', e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                       />
                       {r.lots > 1
-                        ? <div className={styles.soldNote}>lot {r.lotIndex} of {r.lots} · sold {fmtQ(r.saleTons)}</div>
-                        : !r.unsold && r.tons !== r.saleTons && <div className={styles.soldNote}>sold {fmtQ(r.saleTons)}</div>}
+                        ? <div className={styles.soldNote}>lot {r.lotIndex} of {r.lots} · sold {fmtT(r.saleTons)}</div>
+                        : !r.unsold && r.tons !== r.saleTons && <div className={styles.soldNote}>sold {fmtT(r.saleTons)}</div>}
                     </td>
                     <td className={`${styles.td} ${styles.r}`}>
                       {r.unsold ? '—' : (
@@ -401,13 +401,13 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         <input
                           key={`${x.parcel.id}-q-${x.tons}`}
                           className={`${styles.cell} ${styles.cellQty}`}
-                          defaultValue={fmtQ(x.tons)}
+                          defaultValue={fmtT(x.tons)}
                           inputMode="decimal"
                           title="Final quantity of this sale — a change here also updates the trader's sale"
                           onBlur={e => saveParcel(x.parcel, 'final_qty', e.target.value)}
                           onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                         />
-                        {x.lots === 1 && x.tons !== x.saleTons && <div className={styles.soldNote}>sold {fmtQ(x.saleTons)}</div>}
+                        {x.lots === 1 && x.tons !== x.saleTons && <div className={styles.soldNote}>sold {fmtT(x.saleTons)}</div>}
                       </td>
                       <td className={`${styles.td} ${styles.r}`}>
                         <input
@@ -443,7 +443,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                                 {options.map(x => (
                                   <label key={x.parcel.id} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
                                     <input type="checkbox" checked={combine.picks.includes(x.parcel.id)} onChange={e => setCombine(c => ({ ...c, picks: e.target.checked ? [...c.picks, x.parcel.id] : c.picks.filter(id => id !== x.parcel.id) }))} />
-                                    {x.lgRef || 'no reference'} · {fmtQ(x.tons)} t @ {fmtP(x.price)}
+                                    {x.lgRef || 'no reference'} · {fmtT(x.tons)} t @ {fmtP(x.price)}
                                   </label>
                                 ))}
                                 <button className={styles.btn} onClick={doCombine} disabled={busy}>Combine</button>
@@ -460,11 +460,11 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                     <tr className={styles.tr}>
                       <td className={styles.td} colSpan={11}>
                         <div className={styles.splitBar}>
-                          <span>Split {r.unsold ? 'unsold volume' : r.client} · {fmtQ(r.tons)} t → new lot of</span>
+                          <span>Split {r.unsold ? 'unsold volume' : r.client} · {fmtT(r.tons)} t → new lot of</span>
                           <input className={`${styles.input} ${styles.splitInput}`} inputMode="decimal" placeholder="tons" autoFocus value={split.qty} onChange={e => setSplit(s => ({ ...s, qty: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') doSplit() }} />
                           <span>reference</span>
                           <Suggest options={refOptions} className={`${styles.input} ${styles.splitRef}`} placeholder="e.g. LG261101-5" value={split.ref} onChange={v => setSplit(s => ({ ...s, ref: v }))} onKeyDown={e => { if (e.key === 'Enter') doSplit() }} />
-                          <span className={styles.dim}>this row keeps {num(split.qty) > 0 && num(split.qty) < r.tons ? fmtQ(r.tons - num(split.qty)) : '…'} t</span>
+                          <span className={styles.dim}>this row keeps {num(split.qty) > 0 && num(split.qty) < r.tons ? fmtT(r.tons - num(split.qty)) : '…'} t</span>
                           <button className={styles.btn} onClick={doSplit} disabled={busy}>Split</button>
                           <button className={styles.ghost} onClick={() => { setSplit(null); setError('') }} disabled={busy}>Cancel</button>
                           {error && <span className={styles.error}>{error}</span>}
@@ -475,8 +475,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                   </Fragment>
                 ))}
                 <tr>
-                  <td className={`${styles.td} ${styles.tot}`} colSpan={5}>{filtering ? 'TOTAL SHOWN' : 'TOTAL'} · {shown.length} lot{shown.length !== 1 ? 's' : ''}{shownUnsold > 0 ? ` · of which unsold ${fmtQ(shownUnsold)} t` : ''}</td>
-                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtQ(shownTons)}{shownTons - shownUnsold !== shownSold && <div className={styles.soldNote}>sold {fmtQ(shownSold)}</div>}</td>
+                  <td className={`${styles.td} ${styles.tot}`} colSpan={5}>{filtering ? 'TOTAL SHOWN' : 'TOTAL'} · {shown.length} lot{shown.length !== 1 ? 's' : ''}{shownUnsold > 0 ? ` · of which unsold ${fmtT(shownUnsold)} t` : ''}</td>
+                  <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtT(shownTons)}{shownTons - shownUnsold !== shownSold && <div className={styles.soldNote}>sold {fmtT(shownSold)}</div>}</td>
                   <td className={`${styles.td} ${styles.tot}`}></td>
                   <td className={`${styles.td} ${styles.tot} ${styles.r}`}>{fmtN(shownUsd)}</td>
                   <td className={`${styles.td} ${styles.tot}`} colSpan={3}></td>
@@ -505,7 +505,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                   {list.map(x => (
                     <tr key={x.name} className={styles.tr}>
                       <td className={styles.td}>{x.name}</td>
-                      <td className={`${styles.td} ${styles.r}`}>{fmtN(x.tons)}</td>
+                      <td className={`${styles.td} ${styles.r}`}>{fmtT(x.tons)}</td>
                       <td className={`${styles.td} ${styles.r} ${styles.dim}`}>{totTons ? (x.tons / totTons * 100).toFixed(1) : '0.0'}%</td>
                     </tr>
                   ))}

@@ -11,10 +11,12 @@ function formatDate(dateStr) {
   return dateStr
 }
 
+// Tons: always 3 decimals, the same figure Operations shows for the sale
+const TONS = { minimumFractionDigits: 3, maximumFractionDigits: 3 }
 function formatVolume(val) {
   const num = parseFloat(val)
   if (isNaN(num)) return val || '—'
-  return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return num.toLocaleString('en-US', TONS)
 }
 
 function parseDate(dateStr) {
@@ -242,7 +244,7 @@ export default function Sales({ calls, sales = [], onAddSale, onDeleteSale, onEd
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Volume (T) *</label>
-              <input type="number" step="0.01" min="0" className={styles.input} placeholder="5,000.00" value={form.volume} onChange={e => set('volume', e.target.value)} />
+              <input type="number" step="0.001" min="0" className={styles.input} placeholder="5,000.000" value={form.volume} onChange={e => set('volume', e.target.value)} />
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Done Price *</label>
@@ -372,7 +374,7 @@ export default function Sales({ calls, sales = [], onAddSale, onDeleteSale, onEd
               <div className={styles.statLbl}>Total Deals</div>
             </div>
             <div className={styles.statCard}>
-              <div className={styles.statNum}>{stats.totalVolume.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div>
+              <div className={styles.statNum}>{stats.totalVolume.toLocaleString('en-US', TONS)}</div>
               <div className={styles.statLbl}>Total Volume (T)</div>
             </div>
             <div className={styles.statCard}>
@@ -386,7 +388,7 @@ export default function Sales({ calls, sales = [], onAddSale, onDeleteSale, onEd
               {stats.productStats.map(p => (
                 <div key={p.product} className={styles.productStatRow}>
                   <span className={styles.productStatName}>{p.product}</span>
-                  <span className={styles.productStatVol}>{p.volume.toLocaleString('en-US', { maximumFractionDigits: 0 })} T</span>
+                  <span className={styles.productStatVol}>{p.volume.toLocaleString('en-US', TONS)} T</span>
                   <span className={styles.productStatDeals}>{p.deals} deal{p.deals !== 1 ? 's' : ''}</span>
                   <span className={styles.productStatDone}>{p.avgDone != null ? `avg ${p.avgDone}` : '—'}</span>
                 </div>

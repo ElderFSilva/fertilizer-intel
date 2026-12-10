@@ -183,6 +183,8 @@ const nameBlock = s => { const [first, ...rest] = String(s ?? '').split('\n'); r
 export const INVOICE_PAGE = { width: 1123, height: 794 }   // A4 landscape at 96dpi
 
 const brNum = n => (Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+// Quantity: 2 decimals as on the desk's invoice, and the third one when the quantity has it (9.449,045)
+const brQty = n => (Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
 const brDate = ymd => {
   const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(ymd || '')
@@ -292,7 +294,7 @@ export function renderInvoiceHTML(m, { print = false } = {}) {
     <tr>
       <td class="ncm">${esc(m.ncm)}</td>
       <td class="desc">${block(m.description)}</td>
-      <td class="q">${brNum(m.quantity)}</td>
+      <td class="q">${brQty(m.quantity)}</td>
       <td class="ctr">MT</td>
       <td class="ctr">USD ${brNum(m.freight)}</td>
       <td class="ctr">USD ${brNum(m.fob)}</td>
