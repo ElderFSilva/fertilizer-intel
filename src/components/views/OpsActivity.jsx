@@ -82,6 +82,15 @@ function describe(e, ctx) {
     return `Payment of ${name}: ${parts.join(', ') || 'saved'}`
   }
 
+  if (e.tbl === 'ops_demurrage') {
+    const sh = ctx.shipmentById?.[row.shipment_id]
+    const name = `${row.client || '—'} on ${sh?.vessel || row.vessel || 'a vessel'}${row.port ? ` (${row.port})` : ''}`
+    if (e.op === 'DELETE') return `Demurrage line of ${name} removed`
+    const LBL = { laytime_sent: 'laytime sent', amount: 'amount', paid_on: 'payment date', status: 'status' }
+    const parts = Object.keys(LBL).filter(k => changed(o, n, k)).map(k => `${LBL[k]} ${q(o[k])} → ${q(n[k])}`)
+    return `Demurrage of ${name}: ${parts.join(', ') || (e.op === 'INSERT' ? 'line added' : 'saved')}`
+  }
+
   if (e.tbl === 'ops_settings') {
     const keys = Object.keys({ ...(o.value || {}), ...(n.value || {}) }).filter(k => changed(o.value, n.value, k))
     return `Changed the invoice settings${keys.length ? `: ${keys.join(', ').replace(/_/g, ' ')}` : ''}`
@@ -89,7 +98,7 @@ function describe(e, ctx) {
   return `${e.tbl} ${e.op.toLowerCase()}`
 }
 
-const AREA = { shipments: 'Shipment', shipment_parcels: 'Cargo', sales: 'Sale', ops_invoices: 'Invoice', ops_invoice_issues: 'Invoice issued', ops_settings: 'Settings', ops_payments: 'Payment' }
+const AREA = { shipments: 'Shipment', shipment_parcels: 'Cargo', sales: 'Sale', ops_invoices: 'Invoice', ops_invoice_issues: 'Invoice issued', ops_settings: 'Settings', ops_payments: 'Payment', ops_demurrage: 'Demurrage' }
 
 function fmtWhen(ts) {
   const d = new Date(ts)

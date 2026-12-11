@@ -82,12 +82,13 @@ export async function opsLoadAll() {
   // Invoice tables: each read stands alone, so Operations still opens if the
   // invoice SQL has not been run yet (invoicesReady tells the screens).
   const safe = async q => { try { const { data, error } = await q; return error ? null : (data || []) } catch { return null } }
-  const [invoices, issues, presets, settingsRows, payments] = await Promise.all([
+  const [invoices, issues, presets, settingsRows, payments, demurrage] = await Promise.all([
     safe(supabase.from('ops_invoices').select('*')),
     safe(supabase.from('ops_invoice_issues').select('*').order('created_at', { ascending: true })),
     safe(supabase.from('ops_invoice_presets').select('*').order('label', { ascending: true })),
     safe(supabase.from('ops_settings').select('*')),
     safe(supabase.from('ops_payments').select('*')),
+    safe(supabase.from('ops_demurrage').select('*').order('created_at', { ascending: true })),
   ])
   const invoiceSettings = (settingsRows || []).find(r => r.key === 'invoice')?.value || {}
   return {
@@ -95,7 +96,29 @@ export async function opsLoadAll() {
     invoices: invoices || [], issues: issues || [], presets: presets || [], invoiceSettings,
     invoicesReady: invoices !== null && issues !== null && settingsRows !== null,
     payments: payments || [], paymentsReady: payments !== null,
+    demurrage: demurrage || [], demurrageReady: demurrage !== null,
   }
+}
+
+// ── Demurrage / despatch collection ──
+
+// Saves one line of the demurrage control. With an id, only the fields in `patch`
+// change; without one the line is created (patch then carries shipment_id or
+// vessel, client and port too). Fields: laytime_sent, amount, paid_on, status
+// ('' / null clears one).
+export async function opsSaveDemurrage(id, patch) {
+  const row = { updated_at: new Date().toISOString() }
+  Object.entries(patch).forEach(([k, v]) => { row[k] = v === '' || v === undefined ? null : v })
+  const q = id
+    ? supabase.from('ops_demurrage').update(row).eq('id', id)
+    : supabase.from('ops_demurrage').insert(row)
+  const { error } = await q
+  if (error) throw error
+}
+
+export async function opsDeleteDemurrage(id) {
+  const { error } = await supabase.from('ops_demurrage').delete().eq('id', id)
+  if (error) throw error
 }
 
 // ── Payment tracking ──
@@ -254,6 +277,7 @@ export function opsErrorText(e, fallback) {
   if (/shipment_parcels_sale_id_key/.test(m)) return 'One of these sales is already allocated to a shipment. Reload and try again.'
   if (/ops_invoice_issues/.test(m) && /violates foreign key/.test(m)) return 'This sale has an issued invoice, so it stays on this vessel.'
   if (/violates foreign key/.test(m) && /shipment_parcels/.test(m)) return 'This shipment still has sales on it. Remove them first.'
+  if (/ops_demurrage/.test(m) && /does not exist|schema cache|could not find/i.test(m)) return 'The demurrage control is not set up in the database yet (run 13-operations-demurrage.sql).'
   if (/ops_payments/.test(m) && /does not exist|schema cache|could not find/i.test(m)) return 'Payment tracking is not set up in the database yet (run 12-operations-payment-tracking.sql).'
   if (/combine: (.+)/.test(m)) { const t = m.match(/combine: (.+)/)[1]; return t.charAt(0).toUpperCase() + t.slice(1) + '.' }
   if (/ops_combine_parcels|ops_uncombine_parcel|combined_into/.test(m)) return 'Combining sales is not set up in the database yet (run 11-operations-combine-lots.sql).'

@@ -7,6 +7,7 @@ import OpsInvoice from './views/OpsInvoice.jsx'
 import OpsInvoiceSettings from './views/OpsInvoiceSettings.jsx'
 import OpsActivity from './views/OpsActivity.jsx'
 import OpsPayments from './views/OpsPayments.jsx'
+import OpsDemurrage from './views/OpsDemurrage.jsx'
 import styles from './views/Ops.module.css'
 import { opsLoadAll, breakdownRows } from '../cloudOps.js'
 import { paymentLines } from '../opsPayments.js'
@@ -29,12 +30,12 @@ function labelForProfile(p) {
 }
 
 export default function Operations({ onLogout, role, onSwitchEnv }) {
-  const [view, setView] = useState('shipments')   // 'shipments' | 'unallocated' | 'payments' | 'detail' | 'invoice' | 'activity' | 'invsettings'
+  const [view, setView] = useState('shipments')   // 'shipments' | 'unallocated' | 'payments' | 'demurrage' | 'detail' | 'invoice' | 'activity' | 'invsettings'
   const [invoiceParcelId, setInvoiceParcelId] = useState(null)
   const [openId, setOpenId] = useState(null)
   const [target, setTarget] = useState('')        // shipment preselected on the allocation bar
   const [payVessel, setPayVessel] = useState('')  // vessel preselected on the payment tracking filter
-  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false, payments: [], paymentsReady: false })
+  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false, payments: [], paymentsReady: false, demurrage: [], demurrageReady: false })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -55,7 +56,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
     return () => { active = false }
   }, [])
 
-  const { shipments, parcels, sales, profiles, invoices, issues, presets, invoiceSettings, invoicesReady, payments, paymentsReady } = data
+  const { shipments, parcels, sales, profiles, invoices, issues, presets, invoiceSettings, invoicesReady, payments, paymentsReady, demurrage, demurrageReady } = data
 
   const saleById = useMemo(() => {
     const m = {}; sales.forEach(s => { m[s.id] = s }); return m
@@ -188,6 +189,17 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             invoices={invoices}
             ready={paymentsReady}
             initialVessel={payVessel}
+            onOpenShipment={openShipment}
+            onChanged={reload}
+          />
+        )}
+        {view === 'demurrage' && (
+          <OpsDemurrage
+            shipments={shipments}
+            rowsByShipment={rowsByShipment}
+            records={demurrage}
+            ready={demurrageReady}
+            suggest={suggest}
             onOpenShipment={openShipment}
             onChanged={reload}
           />

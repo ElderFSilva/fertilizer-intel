@@ -18,7 +18,7 @@ const STATUS_STYLE = {
 }
 
 // A date typed in a table cell. It is saved when the field is left, not while it is being typed.
-function DateCell({ value, disabled, onSave, onError }) {
+export function DateCell({ value, disabled, onSave, onError }) {
   return (
     <input
       key={value}
