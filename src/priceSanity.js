@@ -18,11 +18,15 @@ export const RANGE_WIDTH_LIMIT = 0.15 // (hi − lo) / mid
 
 const GRADE_FAMILY = {
   'Amsul GR': 'Amsul', 'Amsul STD': 'Amsul',
-  'SSP 20%': 'SSP', 'SSP 19%': 'SSP', 'MC 20%': 'SSP',
+  'SSP 20%': 'SSP', 'SSP 19%': 'SSP',
+  // MC20% is its own product (split from SSP, 2026-12-11). Old calls logged
+  // "MC 20%" as a grade of the SSP line, so that legacy label still reads as SSP.
+  'MC 20%': 'SSP',
+  'MC20% (7% Sol)': 'MC20%', 'MC20% (10% Sol)': 'MC20%', 'MC20% (12% Sol)': 'MC20%',
   'TSP 45%': 'TSP', 'TSP 46%': 'TSP',
   'NP 10-45': 'NP', 'NP 11-44': 'NP', 'NP 08-40': 'NP', 'NP 08-40+5S': 'NP',
 }
-const DEFAULT_GRADE = { Amsul: 'Amsul GR', SSP: 'SSP 20%', TSP: 'TSP 45%', NP: 'NP 10-45' }
+const DEFAULT_GRADE = { Amsul: 'Amsul GR', SSP: 'SSP 20%', 'MC20%': 'MC20% (7% Sol)', TSP: 'TSP 45%', NP: 'NP 10-45' }
 
 // "Amsul GR" -> { family: 'Amsul', grade: 'Amsul GR' }; "Urea" -> { family: 'Urea', grade: null }
 export function productKey(label) {

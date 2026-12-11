@@ -15,15 +15,16 @@ import styles from './CallEditForm.module.css'
 
 const TREND_OPTIONS = ['up', 'stable', 'down', 'none']
 const TREND_LABEL = { up: '↑ Up', stable: '↔ Stable', down: '↓ Down', none: '—' }
-const DEMAND_PRODUCTS = ['', 'Amsul GR', 'Amsul STD', 'Urea', 'MAP', 'SSP 20%', 'SSP 19%', 'MC 20%', 'TSP 45%', 'TSP 46%', 'NP 10-45', 'NP 11-44', 'NP 08-40', 'NP 08-40+5S']
-const COMP_PRODUCTS = ['Amsul GR', 'Amsul STD', 'Urea', 'MAP', 'SSP 20%', 'SSP 19%', 'MC 20%', 'TSP 45%', 'TSP 46%', 'NP 10-45', 'NP 11-44', 'NP 08-40', 'NP 08-40+5S']
+const DEMAND_PRODUCTS = ['', 'Amsul GR', 'Amsul STD', 'Urea', 'MAP', 'SSP 20%', 'SSP 19%', 'MC20% (7% Sol)', 'MC20% (10% Sol)', 'MC20% (12% Sol)', 'TSP 45%', 'TSP 46%', 'NP 10-45', 'NP 11-44', 'NP 08-40', 'NP 08-40+5S']
+const COMP_PRODUCTS = ['Amsul GR', 'Amsul STD', 'Urea', 'MAP', 'SSP 20%', 'SSP 19%', 'MC20% (7% Sol)', 'MC20% (10% Sol)', 'MC20% (12% Sol)', 'TSP 45%', 'TSP 46%', 'NP 10-45', 'NP 11-44', 'NP 08-40', 'NP 08-40+5S']
 const PRODUCT_GRADES = {
   Amsul: ['Amsul GR', 'Amsul STD'],
-  SSP: ['SSP 20%', 'SSP 19%', 'MC 20%'],
+  SSP: ['SSP 20%', 'SSP 19%'],
+  'MC20%': ['MC20% (7% Sol)', 'MC20% (10% Sol)', 'MC20% (12% Sol)'],
   TSP: ['TSP 45%', 'TSP 46%'],
   NP: ['NP 10-45', 'NP 11-44', 'NP 08-40', 'NP 08-40+5S'],
 }
-const DEFAULT_GRADE = { Amsul: 'Amsul GR', SSP: 'SSP 20%', TSP: 'TSP 45%', NP: 'NP 10-45' }
+const DEFAULT_GRADE = { Amsul: 'Amsul GR', SSP: 'SSP 20%', 'MC20%': 'MC20% (7% Sol)', TSP: 'TSP 45%', NP: 'NP 10-45' }
 // Call form (desk ruling 2026-11-16): N43 + 2.5S is no longer offered here -
 // it stays on the sales form. A stored call that already carries it keeps
 // showing it, so editing an old call never hides or drops what it holds.
@@ -128,7 +129,7 @@ export default function CallEditForm({ form, setForm, knownClients = [], onSave,
           <div key={p} className={styles.priceRow}>
             {PRODUCT_GRADES[p] ? (
               <select className={styles.gradeSelect} value={form.prices[p].grade || DEFAULT_GRADE[p]} onChange={e => setPrice(p, 'grade', e.target.value)}>
-                {PRODUCT_GRADES[p].map(g => <option key={g} value={g}>{g}</option>)}
+                {withStored(PRODUCT_GRADES[p], form.prices[p].grade).map(g => <option key={g} value={g}>{g}</option>)}
               </select>
             ) : (
               <span className={styles.productLabel}>{p}</span>

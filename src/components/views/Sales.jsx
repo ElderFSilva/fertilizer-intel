@@ -239,7 +239,8 @@ export default function Sales({ calls, sales = [], onAddSale, onDeleteSale, onEd
             <div className={styles.field}>
               <label className={styles.label}>Product *</label>
               <select className={styles.input} value={form.product} onChange={e => set('product', e.target.value)}>
-                {SALE_PRODUCTS.map(p => <option key={p} value={p}>{p}</option>)}
+                {/* a sale stored under a retired label (e.g. "MC 20%") keeps showing it when edited */}
+                {(form.product && !SALE_PRODUCTS.includes(form.product) ? [...SALE_PRODUCTS, form.product] : SALE_PRODUCTS).map(p => <option key={p} value={p}>{p}</option>)}
               </select>
             </div>
             <div className={styles.field}>

@@ -1,4 +1,4 @@
-export const PRODUCTS = ['Amsul', 'Urea', 'N43 + 2.5S', 'MAP', 'SSP', 'TSP', 'NP']
+export const PRODUCTS = ['Amsul', 'Urea', 'N43 + 2.5S', 'MAP', 'SSP', 'MC20%', 'TSP', 'NP']
 
 export const TREND = { up: '↑', stable: '↔', down: '↓', none: '—' }
 
