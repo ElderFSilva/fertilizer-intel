@@ -235,18 +235,6 @@ export default function OpsDemurrage({ shipments, rowsByShipment, records, ready
         ) : (
           <div className={styles.tableWrap}>
             <table className={`${styles.table} ${styles.payTable}`}>
-              <thead>
-                <tr>
-                  <th className={styles.th}>Client</th>
-                  <th className={styles.th}>Port of discharge</th>
-                  <th className={styles.th}>Laytime sent</th>
-                  <th className={`${styles.th} ${styles.r}`}>Days pending</th>
-                  <th className={`${styles.th} ${styles.r}`}>Demurrage / desp (USD)</th>
-                  <th className={styles.th}>Payment</th>
-                  <th className={styles.th}>Status</th>
-                  <th className={styles.th}></th>
-                </tr>
-              </thead>
               <tbody>
                 {shownGroups.map(g => {
                   const gt = demurrageTotals(g.lines)
@@ -262,6 +250,17 @@ export default function OpsDemurrage({ shipments, rowsByShipment, records, ready
                           {gt.pendingDespatch < 0 && <span style={{ color: BLUE }}> · despatch to pay {usd(gt.pendingDespatch)}</span>}
                           {gt.paid !== 0 && <span> · paid {usd(gt.paid)}</span>}
                         </td>
+                      </tr>
+                      {/* the column titles, repeated under every vessel */}
+                      <tr>
+                        <th className={styles.th}>Client</th>
+                        <th className={styles.th}>Port of discharge</th>
+                        <th className={styles.th}>Laytime sent</th>
+                        <th className={`${styles.th} ${styles.r}`}>Days pending</th>
+                        <th className={`${styles.th} ${styles.r}`}>Demurrage / desp (USD)</th>
+                        <th className={styles.th}>Payment</th>
+                        <th className={styles.th}>Status</th>
+                        <th className={styles.th}></th>
                       </tr>
                       {g.lines.map(l => (
                         <tr key={l.key} className={styles.tr}>
