@@ -49,6 +49,8 @@ function describe(e, ctx) {
     if (changed(o, n, 'parcel_no')) parts.push(`reference ${q(o.parcel_no)} → ${q(n.parcel_no)}`)
     if (changed(o, n, 'load_port')) parts.push(`load port ${q(o.load_port)} → ${q(n.load_port)}`)
     if (changed(o, n, 'final_qty')) parts.push(`quantity ${o.final_qty == null ? 'as sold' : fmtQ(o.final_qty)} → ${n.final_qty == null ? 'as sold' : fmtQ(n.final_qty)} t`)
+    if (changed(o, n, 'unsold_product')) parts.push(`product ${q(o.unsold_product)} → ${q(n.unsold_product)}`)
+    if (changed(o, n, 'unsold_port')) parts.push(`discharge port ${q(o.unsold_port)} → ${q(n.unsold_port)}`)
     if (changed(o, n, 'final_price')) parts.push(`price ${o.final_price == null ? 'as sold' : fmtP(o.final_price)} → ${n.final_price == null ? 'as sold' : fmtP(n.final_price)}`)
     return `${lotName(n)} on ${vessel}: ${parts.join(', ') || 'saved'}`
   }

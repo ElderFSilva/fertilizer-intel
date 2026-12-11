@@ -264,6 +264,15 @@ export async function opsAddUnsold(shipmentId, { product, tons, load_port, port,
   if (error) throw error
 }
 
+// Changes an unsold volume already on a vessel: product, tons, ports and reference.
+export async function opsUpdateUnsold(parcelId, { product, tons, load_port, port, ref }) {
+  const { error } = await supabase.from('shipment_parcels').update({
+    parcel_no: String(ref || '').trim() || null, load_port: (load_port || '').trim() || null,
+    final_qty: num(tons), unsold_product: (product || '').trim(), unsold_port: (port || '').trim() || null,
+  }).eq('id', parcelId).is('sale_id', null)
+  if (error) throw error
+}
+
 // Back to "unallocated". The sale itself is left exactly as it is.
 export async function opsUnallocate(parcelId) {
   const { error } = await supabase.from('shipment_parcels').delete().eq('id', parcelId)

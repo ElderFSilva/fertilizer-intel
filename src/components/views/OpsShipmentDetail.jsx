@@ -1,8 +1,8 @@
-import { useState, Fragment } from 'react'
+import { useState, useRef, Fragment } from 'react'
 import styles from './Ops.module.css'
 import Suggest from './Suggest.jsx'
 import { nextRefs, distinct } from '../../opsSuggest.js'
-import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsCombineParcels, opsUncombineParcel, opsAddUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtT, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
+import { opsUpdateShipment, opsDeleteShipment, opsUpdateParcel, opsUnallocate, opsSplitParcel, opsCombineParcels, opsUncombineParcel, opsAddUnsold, opsUpdateUnsold, opsSetLot, opsErrorText, isTBN, sumBy, fmtN, fmtP, fmtT, num, laycanOptions, invoiceStage } from '../../cloudOps.js'
 import { exportWorkbookXlsx } from '../../opsExport.js'
 import { invoiceTabsForExport } from '../../opsInvoice.js'
 import { PORT_NAMES, canonicalPort } from './PortSelect.jsx'
@@ -21,7 +21,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
   const [confirmRemove, setConfirmRemove] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [split, setSplit] = useState(null)        // { id, qty, ref } while a row is being split
-  const [unsold, setUnsold] = useState(null)      // the "add unsold volume" form while open
+  const [unsold, setUnsold] = useState(null)      // the unsold volume form while open: a new one, or the one being edited (it then carries its id)
+  const unsoldForm = useRef(null)
   const [combine, setCombine] = useState(null)    // { id, picks: [parcel ids] } while sales are being joined to a row
 
   const [filter, setFilter] = useState({ client: '', product: '', port: '' })   // what the breakdown table shows
@@ -139,14 +140,22 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
     await onChanged()
   }
 
+  // Opens the unsold volume form on an existing unsold row, with what it holds now
+  function editUnsold(r) {
+    setUnsold({ id: r.parcel.id, product: r.product || '', tons: String(r.tons || ''), load_port: r.parcel.load_port || '', port: r.port || '', ref: r.parcel.parcel_no || '' })
+    setSplit(null); setCombine(null); setError('')
+    setTimeout(() => unsoldForm.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0)
+  }
+
   async function addUnsold() {
     if (!unsold.product.trim()) { setError('Type the product of the unsold volume.'); return }
     if (!(num(unsold.tons) > 0)) { setError('Type the unsold quantity in tons.'); return }
     setBusy(true); setError('')
     try {
-      await opsAddUnsold(shipment.id, unsold)
+      if (unsold.id) await opsUpdateUnsold(unsold.id, unsold)
+      else await opsAddUnsold(shipment.id, unsold)
       setUnsold(null)
-    } catch (e) { setError(opsErrorText(e, 'Could not add the unsold volume.')) }
+    } catch (e) { setError(opsErrorText(e, unsold.id ? 'Could not save the unsold volume.' : 'Could not add the unsold volume.')) }
     await onChanged()
     setBusy(false)
   }
@@ -227,12 +236,12 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
       </div>
 
       {unsold && (
-        <div className={styles.card}>
-          <div className={styles.cardTitle}>Add unsold volume to {shipment.vessel}</div>
+        <div className={styles.card} ref={unsoldForm}>
+          <div className={styles.cardTitle}>{unsold.id ? `Edit unsold volume on ${shipment.vessel}` : `Add unsold volume to ${shipment.vessel}`}</div>
           <div className={styles.grid5}>
             <div className={styles.field}>
               <label className={styles.label}>Product *</label>
-              <Suggest options={distinct(productNames, suggest.product)} className={styles.input} placeholder="e.g. Amsul GR" value={unsold.product} onChange={v => setUnsold(u => ({ ...u, product: v }))} autoFocus />
+              <Suggest key={unsold.id || 'new'} options={distinct(productNames, suggest.product)} className={styles.input} placeholder="e.g. Amsul GR" value={unsold.product} onChange={v => setUnsold(u => ({ ...u, product: v }))} autoFocus />
             </div>
             <div className={styles.field}>
               <label className={styles.label}>Tons *</label>
@@ -252,7 +261,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
             </div>
           </div>
           <div className={styles.formRow}>
-            <button className={styles.btn} onClick={addUnsold} disabled={busy}>{busy ? 'Saving…' : 'Add to the vessel'}</button>
+            <button className={styles.btn} onClick={addUnsold} disabled={busy}>{busy ? 'Saving…' : unsold.id ? 'Save changes' : 'Add to the vessel'}</button>
             <button className={styles.ghost} onClick={() => { setUnsold(null); setError('') }} disabled={busy}>Cancel</button>
             {error && <span className={styles.error}>{error}</span>}
           </div>
@@ -378,6 +387,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       })()}
                     </td>
                     <td className={styles.td}>
+                      {r.unsold && <button className={styles.small} style={{ marginRight: 6 }} title="Change the product, tons, ports or reference of this unsold volume" onClick={() => editUnsold(r)}>Edit</button>}
                       {!r.combined && <button className={styles.small} style={{ marginRight: 6 }} title="Split this row into two lots, each with its own reference and BL" onClick={() => { setSplit({ id: r.parcel.id, qty: '', ref: '' }); setCombine(null); setError('') }}>Split</button>}
                       {!r.unsold && r.sale && <button className={styles.small} style={{ marginRight: 6 }} title="Join other sales of this client to this row: one reference, one BL, one invoice" onClick={() => { setCombine({ id: r.parcel.id, picks: [] }); setSplit(null); setError('') }}>Combine</button>}
                       {r.combined ? (
