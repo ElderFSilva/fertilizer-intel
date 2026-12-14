@@ -43,7 +43,9 @@ export function currentWeekInfo() {
   friday.setHours(23, 59, 59, 999)
   const thursday = new Date(monday)
   thursday.setDate(monday.getDate() + 3)
-  const fmt = d => d.toISOString().split('T')[0]
+  // Local date, not toISOString(): in a time zone ahead of UTC, local midnight
+  // is the previous day in UTC, which keyed the Nov 18/25 2026 stances to Wednesdays.
+  const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   return { monday, friday, thursdayStr: fmt(thursday), mondayStr: fmt(monday), fridayStr: fmt(friday) }
 }
 
