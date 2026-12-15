@@ -37,7 +37,7 @@ export function DateCell({ value, disabled, onSave, onError }) {
   )
 }
 
-export default function OpsPayments({ shipments, rowsByShipment, payments, invoices, ready, initialVessel = '', onOpenShipment, onChanged }) {
+export default function OpsPayments({ shipments, rowsByShipment, payments, invoices, ready, initialVessel = '', readOnly = false, onOpenShipment, onChanged }) {
   const [fVessel, setFVessel] = useState(initialVessel)
   const [fClient, setFClient] = useState('')
   const [fStatus, setFStatus] = useState('')
@@ -166,24 +166,24 @@ export default function OpsPayments({ shipments, rowsByShipment, payments, invoi
                     <td className={`${styles.td} ${styles.r}`}>{usd(l.total)}</td>
                     <td className={styles.td}><span className={styles.payChip} style={STATUS_STYLE[l.status]}>{l.status}</span></td>
                     <td className={styles.td}>
-                      <select className={styles.cell} style={{ width: 164, cursor: 'pointer', paddingLeft: 2, paddingRight: 0 }} value={l.terms} disabled={!ready} onChange={e => save(l, { terms: e.target.value })}>
+                      <select className={styles.cell} style={{ width: 164, cursor: 'pointer', paddingLeft: 2, paddingRight: 0 }} value={l.terms} disabled={!ready || readOnly} onChange={e => save(l, { terms: e.target.value })}>
                         <option value="">—</option>
                         {PAYMENT_TERMS.map(t => <option key={t} value={t}>{t}</option>)}
                       </select>
                       {l.termsFromInvoice && <div className={styles.soldNote} style={{ paddingLeft: 6 }}>from the invoice</div>}
                     </td>
                     <td className={styles.td}>
-                      <DateCell value={l.blDate} disabled={!ready} onError={setError} onSave={v => save(l, { bl_date: v })} />
+                      <DateCell value={l.blDate} disabled={!ready || readOnly} onError={setError} onSave={v => save(l, { bl_date: v })} />
                       {l.blFromInvoice && <div className={styles.soldNote} style={{ paddingLeft: 6 }}>from the invoice</div>}
                     </td>
                     <td className={styles.td}>
-                      <DateCell value={l.docsSent} disabled={!ready} onError={setError} onSave={v => save(l, { docs_sent: v })} />
+                      <DateCell value={l.docsSent} disabled={!ready || readOnly} onError={setError} onSave={v => save(l, { docs_sent: v })} />
                     </td>
                     <td className={styles.td} style={{ whiteSpace: 'nowrap' }}>
                       {l.due ? fmtInvDate(l.due) : <span className={styles.payHint}>{l.dueMissing.toLowerCase()}</span>}
                     </td>
                     <td className={styles.td}>
-                      <DateCell value={l.receivedOn} disabled={!ready} onError={setError} onSave={v => save(l, { received_on: v })} />
+                      <DateCell value={l.receivedOn} disabled={!ready || readOnly} onError={setError} onSave={v => save(l, { received_on: v })} />
                     </td>
                     <td className={`${styles.td} ${styles.r}`}>
                       <input
@@ -193,7 +193,7 @@ export default function OpsPayments({ shipments, rowsByShipment, payments, invoi
                         defaultValue={l.receivedAmount == null ? '' : l.receivedAmount.toLocaleString('en-US', { maximumFractionDigits: 2 })}
                         placeholder={l.status === 'Paid' ? 'in full' : '—'}
                         inputMode="decimal"
-                        disabled={!ready}
+                        disabled={!ready || readOnly}
                         title="Only for a payment that is not in full: type what was received. Empty = paid in full once the received date is typed."
                         onBlur={e => saveAmount(l, e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}

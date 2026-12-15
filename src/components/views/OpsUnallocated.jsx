@@ -9,7 +9,7 @@ const NEW = '__new__'
 // Every sale not yet on a shipment, grouped by the vessel text the trader
 // typed (e.g. "TBN November"). Ops ticks sales, allocates them to a vessel and
 // types each sale's own reference.
-export default function OpsUnallocated({ unallocated, shipments, parcelsByShipment, traderNames, onDone, onOpenShipment, initialTarget = '', standalone = false, suggest }) {
+export default function OpsUnallocated({ unallocated, shipments, parcelsByShipment, traderNames, onDone, onOpenShipment, initialTarget = '', standalone = false, suggest, readOnly = false }) {
   const [selected, setSelected] = useState(() => new Set())
   const [target, setTarget] = useState(initialTarget)
   const [loadPort, setLoadPort] = useState('')
@@ -138,8 +138,8 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
           const all = g.sales.every(s => selected.has(s.id))
           return (
             <div key={g.key}>
-              <div className={styles.group} onClick={() => toggleGroup(g)}>
-                <input type="checkbox" className={styles.chk} checked={all} readOnly />
+              <div className={styles.group} onClick={() => { if (!readOnly) toggleGroup(g) }}>
+                {!readOnly && <input type="checkbox" className={styles.chk} checked={all} readOnly />}
                 <span>Trader typed vessel: <b>{g.label}</b></span>
                 <span className={styles.groupCount}>{g.sales.length} sale{g.sales.length !== 1 ? 's' : ''} · {fmtT(g.sales.reduce((a, s) => a + num(s.volume), 0))} t</span>
               </div>
@@ -147,8 +147,8 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
                 <table className={styles.table}>
                   <tbody>
                     {g.sales.map(s => (
-                      <tr key={s.id} className={`${styles.tr} ${styles.trClick}`} onClick={() => toggle(s.id)}>
-                        <td className={styles.td} style={{ width: 34 }}><input type="checkbox" className={styles.chk} checked={selected.has(s.id)} readOnly /></td>
+                      <tr key={s.id} className={`${styles.tr} ${readOnly ? '' : styles.trClick}`} onClick={() => { if (!readOnly) toggle(s.id) }}>
+                        {!readOnly && <td className={styles.td} style={{ width: 34 }}><input type="checkbox" className={styles.chk} checked={selected.has(s.id)} readOnly /></td>}
                         <td className={styles.td}>{fmtSaleDate(saleDateOf(s))}</td>
                         <td className={styles.td} style={{ fontWeight: 700 }}>{s.client || '—'}</td>
                         <td className={styles.td}>{s.product || '—'}</td>
@@ -166,12 +166,12 @@ export default function OpsUnallocated({ unallocated, shipments, parcelsByShipme
           )
         })}
 
-        {unallocated.length > 0 && (
+        {unallocated.length > 0 && !readOnly && (
           <p className={styles.note}>Allocating puts the sale on the vessel and writes that vessel name onto the sale. Each sale's reference can be typed now or later on the shipment page, and changed at any time.</p>
         )}
       </section>
 
-      {selectedSales.length > 0 && (
+      {selectedSales.length > 0 && !readOnly && (
         <div className={styles.allocBar}>
           <div className={styles.allocTop}>
             <span className={styles.allocCount}>{selectedSales.length} selected · {fmtT(selTons)} t →</span>

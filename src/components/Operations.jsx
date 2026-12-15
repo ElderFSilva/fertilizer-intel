@@ -17,6 +17,9 @@ import { PORT_NAMES } from './views/PortSelect.jsx'
 
 // ── Operations environment ──
 // Used by the ops team (role 'ops') and by admin through the sidebar switch.
+// Traders open it through the same switch and see everything admin sees, read
+// only: no field can be changed and no action button is shown (and the database
+// refuses their writes, see ops-demurrage-volume-trader-read.sql).
 // Shipments are buckets of sales: the trader logs the sale, ops pulls it into
 // a shipment, and the shipment's breakdown is built live from those sales.
 
@@ -30,6 +33,7 @@ function labelForProfile(p) {
 }
 
 export default function Operations({ onLogout, role, onSwitchEnv }) {
+  const readOnly = role === 'trader'
   const [view, setView] = useState('shipments')   // 'shipments' | 'unallocated' | 'payments' | 'demurrage' | 'detail' | 'invoice' | 'activity' | 'invsettings'
   const [invoiceParcelId, setInvoiceParcelId] = useState(null)
   const [openId, setOpenId] = useState(null)
@@ -41,7 +45,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
 
   async function reload() {
     try {
-      setData(await opsLoadAll())
+      setData(await opsLoadAll({ reader: readOnly }))
       setError('')
     } catch (e) {
       setError(/permission denied|does not exist|schema cache/i.test(String(e?.message || ''))
@@ -112,7 +116,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
     )
   }
 
-  const allocProps = { unallocated, shipments, parcelsByShipment, traderNames, suggest, onDone: reload, onOpenShipment: openShipment }
+  const allocProps = { unallocated, shipments, parcelsByShipment, traderNames, suggest, readOnly, onDone: reload, onOpenShipment: openShipment }
 
   return (
     <div className={styles.layout}>
@@ -134,6 +138,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             rowsByShipment={rowsByShipment}
             unallocated={unallocated}
             suggest={suggest}
+            readOnly={readOnly}
             onOpen={openShipment}
             onChanged={reload}
             allocProps={allocProps}
@@ -156,6 +161,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             invoiceCtx={{ parcels, saleById, presets, settings: invoiceSettings }}
             payByParcel={payByParcel}
             suggest={suggest}
+            readOnly={readOnly}
             onPayments={() => goPayments(openShipmentRow.id)}
             onInvoice={openInvoice}
           />
@@ -175,6 +181,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             presets={presets}
             settings={invoiceSettings}
             ready={invoicesReady}
+            readOnly={readOnly}
             onBack={() => openShipment(invoiceShipment.id)}
             onChanged={reload}
             onSettings={() => setView('invsettings')}
@@ -189,6 +196,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             invoices={invoices}
             ready={paymentsReady}
             initialVessel={payVessel}
+            readOnly={readOnly}
             onOpenShipment={openShipment}
             onChanged={reload}
           />
@@ -199,6 +207,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             rowsByShipment={rowsByShipment}
             records={demurrage}
             ready={demurrageReady}
+            readOnly={readOnly}
             suggest={suggest}
             onOpenShipment={openShipment}
             onChanged={reload}
@@ -208,7 +217,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
           <OpsActivity shipments={shipments} parcels={parcels} saleById={saleById} profiles={profiles} />
         )}
         {view === 'invsettings' && (
-          <OpsInvoiceSettings settings={invoiceSettings} ready={invoicesReady} onChanged={reload} />
+          <OpsInvoiceSettings settings={invoiceSettings} ready={invoicesReady} readOnly={readOnly} onChanged={reload} />
         )}
         {view === 'detail' && !openShipmentRow && (
           <p className={styles.none}>Shipment not found. <button className={styles.linkBtn} onClick={() => setView('shipments')}>Back to shipments</button></p>

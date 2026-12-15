@@ -12,7 +12,7 @@ import { PORT_NAMES, canonicalPort } from './PortSelect.jsx'
 // several sales can be combined into one lot, and unsold volume can be added as
 // a row of its own. Quantities and prices
 // changed here are written onto the trader's sale by the database.
-export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice, invoiceCtx, payByParcel = {}, onPayments, suggest = {} }) {
+export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack, onChanged, onAllocate, invoices = [], issues = [], onInvoice, invoiceCtx, payByParcel = {}, onPayments, suggest = {}, readOnly = false }) {
   const initial = { vessel: shipment.vessel || '', laycan: shipment.laycan || '', status: shipment.status || 'open' }
   const [form, setForm] = useState(initial)
   const [busy, setBusy] = useState(false)
@@ -183,12 +183,14 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
         <div className={styles.headerBtns}>
           <button className={styles.ghost} onClick={() => exportWorkbookXlsx(shipment, rows, { invoices, issues, payments: payByParcel, invoiceTabs: invoiceCtx ? invoiceTabsForExport({ shipment, rows, invoices, issues, ...invoiceCtx }) : [] }).catch(() => setError('Could not create the Excel file. Reload the page and try again.'))} disabled={!rows.length}>Export to Excel</button>
           {onPayments && <button className={styles.ghost} title="Payment tracking of this vessel" onClick={onPayments} disabled={!rows.some(r => !r.unsold)}>Payments</button>}
-          <button className={styles.ghost} onClick={() => { setUnsold({ product: '', tons: '', load_port: loads.length === 1 ? loads[0] : '', port: ports.length === 1 ? ports[0] : '', ref: '' }); setError('') }}>+ Add unsold volume</button>
-          <button className={styles.ghost} onClick={onAllocate}>+ Allocate sales</button>
+          {!readOnly && <button className={styles.ghost} onClick={() => { setUnsold({ product: '', tons: '', load_port: loads.length === 1 ? loads[0] : '', port: ports.length === 1 ? ports[0] : '', ref: '' }); setError('') }}>+ Add unsold volume</button>}
+          {!readOnly && <button className={styles.ghost} onClick={onAllocate}>+ Allocate sales</button>}
         </div>
       </header>
 
       <div className={styles.card}>
+        {/* read only (trader logins): the shipment's fields are shown, none can be changed */}
+        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <div className={styles.grid3}>
           <div className={styles.field}>
             <label className={styles.label}>Vessel name · renaming updates every allocated sale</label>
@@ -217,6 +219,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
             <input className={`${styles.input} ${styles.readonly}`} value={ports.join(' · ') || '—'} readOnly />
           </div>
         </div>
+        </fieldset>
+        {!readOnly && (
         <div className={styles.formRow}>
           <button className={styles.btn} onClick={save} disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save'}</button>
           {dirty && <button className={styles.ghost} onClick={() => { setForm(initial); setError('') }} disabled={busy}>Undo changes</button>}
@@ -233,9 +237,11 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
             </button>
           )}
         </div>
+        )}
+        {readOnly && error && <div className={styles.formRow}><span className={styles.error}>{error}</span></div>}
       </div>
 
-      {unsold && (
+      {unsold && !readOnly && (
         <div className={styles.card} ref={unsoldForm}>
           <div className={styles.cardTitle}>{unsold.id ? `Edit unsold volume on ${shipment.vessel}` : `Add unsold volume to ${shipment.vessel}`}</div>
           <div className={styles.grid5}>
@@ -274,7 +280,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
           <span className={styles.note}>type the final tons or price over the sold figure · the change also goes to the trader's sale · Split divides a row into lots · Combine joins sales into one lot</span>
         </h2>
         {rows.length === 0 ? (
-          <p className={styles.none}>Nothing on this shipment yet. <button className={styles.linkBtn} onClick={onAllocate}>Allocate sales →</button></p>
+          <p className={styles.none}>Nothing on this shipment yet.{!readOnly && <> <button className={styles.linkBtn} onClick={onAllocate}>Allocate sales →</button></>}</p>
         ) : (
           <>
           <div className={styles.filters} style={{ margin: '4px 0 12px' }}>
@@ -317,6 +323,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         defaultValue={r.parcel.parcel_no || ''}
                         placeholder="type reference"
                         title="This lot's reference — type to change"
+                        disabled={readOnly}
                         onBlur={e => saveParcel(r.parcel, 'parcel_no', e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                       />
@@ -328,6 +335,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         className={`${styles.cell} ${styles.cellPort}`}
                         defaultValue={r.parcel.load_port || ''}
                         placeholder="load port"
+                        disabled={readOnly}
                         onBlur={e => saveParcel(r.parcel, 'load_port', e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                       />
@@ -348,6 +356,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         defaultValue={fmtT(r.tons)}
                         inputMode="decimal"
                         title="Final quantity — a change here also updates the trader's sale"
+                        disabled={readOnly}
                         onBlur={e => saveParcel(r.parcel, 'final_qty', e.target.value)}
                         onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                       />
@@ -364,7 +373,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                             defaultValue={fmtP(r.price)}
                             inputMode="decimal"
                             title="Final price — a change here also updates the trader's sale"
-                            onBlur={e => saveParcel(r.parcel, 'final_price', e.target.value)}
+                            disabled={readOnly}
+                        onBlur={e => saveParcel(r.parcel, 'final_price', e.target.value)}
                             onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                           />
                           {r.price !== r.salePrice && <div className={styles.soldNote}>sold {fmtP(r.salePrice)}</div>}
@@ -387,6 +397,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       })()}
                     </td>
                     <td className={styles.td}>
+                      {!readOnly && (<>
                       {r.unsold && <button className={styles.small} style={{ marginRight: 6 }} title="Change the product, tons, ports or reference of this unsold volume" onClick={() => editUnsold(r)}>Edit</button>}
                       {!r.combined && <button className={styles.small} style={{ marginRight: 6 }} title="Split this row into two lots, each with its own reference and BL" onClick={() => { setSplit({ id: r.parcel.id, qty: '', ref: '' }); setCombine(null); setError('') }}>Split</button>}
                       {!r.unsold && r.sale && <button className={styles.small} style={{ marginRight: 6 }} title="Join other sales of this client to this row: one reference, one BL, one invoice" onClick={() => { setCombine({ id: r.parcel.id, picks: [] }); setSplit(null); setError('') }}>Combine</button>}
@@ -402,6 +413,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                         {confirmRemove === r.parcel.id ? 'Click again' : 'Remove'}
                       </button>
                       )}
+                      </>)}
                     </td>
                   </tr>
                   {r.combined && r.parts.map((x, k) => (
@@ -414,7 +426,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                           defaultValue={fmtT(x.tons)}
                           inputMode="decimal"
                           title="Final quantity of this sale — a change here also updates the trader's sale"
-                          onBlur={e => saveParcel(x.parcel, 'final_qty', e.target.value)}
+                          disabled={readOnly}
+                        onBlur={e => saveParcel(x.parcel, 'final_qty', e.target.value)}
                           onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                         />
                         {x.lots === 1 && x.tons !== x.saleTons && <div className={styles.soldNote}>sold {fmtT(x.saleTons)}</div>}
@@ -426,7 +439,8 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                           defaultValue={fmtP(x.price)}
                           inputMode="decimal"
                           title="Final price of this sale — a change here also updates the trader's sale"
-                          onBlur={e => saveParcel(x.parcel, 'final_price', e.target.value)}
+                          disabled={readOnly}
+                        onBlur={e => saveParcel(x.parcel, 'final_price', e.target.value)}
                           onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
                         />
                         {x.price !== x.salePrice && <div className={styles.soldNote}>sold {fmtP(x.salePrice)}</div>}
@@ -435,7 +449,7 @@ export default function OpsShipmentDetail({ shipment, rows, traderNames, onBack,
                       <td className={`${styles.td} ${styles.dim}`}>{x.sale ? (traderNames[x.sale.trader_id] || 'Trader') : '—'}</td>
                       <td className={styles.td}></td>
                       <td className={styles.td}>
-                        {k > 0 && <button className={styles.small} title="Take this sale out of the lot: it becomes a row of its own again, with no reference" onClick={() => separate(x.parcel)}>Take out</button>}
+                        {k > 0 && !readOnly && <button className={styles.small} title="Take this sale out of the lot: it becomes a row of its own again, with no reference" onClick={() => separate(x.parcel)}>Take out</button>}
                       </td>
                     </tr>
                   ))}

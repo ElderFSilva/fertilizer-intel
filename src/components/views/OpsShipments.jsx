@@ -8,7 +8,7 @@ const EMPTY = { vessel: '', laycan: '' }
 
 // A shipment is a vessel. It is created with the vessel name (or the TBN name)
 // and a laycan month; sales are then allocated to it.
-export default function OpsShipments({ shipments, rowsByShipment, unallocated, onOpen, onChanged, allocProps, suggest }) {
+export default function OpsShipments({ shipments, rowsByShipment, unallocated, onOpen, onChanged, allocProps, suggest, readOnly = false }) {
   const [showNew, setShowNew] = useState(false)
   const [form, setForm] = useState(EMPTY)
   const [busy, setBusy] = useState(false)
@@ -61,7 +61,7 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
           <h1 className={styles.title}>Operations</h1>
           <p className={styles.sub}>Shipments by vessel · sales allocated by ops · the trader's sale is never edited here</p>
         </div>
-        <button className={styles.btn} onClick={() => { setShowNew(v => !v); setError('') }}>{showNew ? 'Cancel' : '+ New shipment'}</button>
+        {!readOnly && <button className={styles.btn} onClick={() => { setShowNew(v => !v); setError('') }}>{showNew ? 'Cancel' : '+ New shipment'}</button>}
       </header>
 
       {showNew && (

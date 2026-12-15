@@ -39,13 +39,16 @@ export default function Sidebar({ view, setView, onLogout, signals = [], role, e
         {isAdmin && (
           <span style={{ marginLeft: 'auto', fontSize: 9, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--accent, #c8f060)', border: '1px solid var(--accent, #c8f060)', borderRadius: 4, padding: '2px 5px', fontFamily: 'DM Mono, monospace' }}>ADMIN</span>
         )}
+        {role === 'trader' && isOpsEnv && (
+          <span style={{ marginLeft: 'auto', fontSize: 9, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--text3, #888)', border: '1px solid var(--text3, #888)', borderRadius: 4, padding: '2px 5px', fontFamily: 'DM Mono, monospace' }} title="Operations is read only for traders">READ ONLY</span>
+        )}
         {role === 'ops' && (
           <span style={{ marginLeft: 'auto', fontSize: 9, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--accent, #c8f060)', border: '1px solid var(--accent, #c8f060)', borderRadius: 4, padding: '2px 5px', fontFamily: 'DM Mono, monospace' }}>OPS</span>
         )}
       </div>
 
-      {/* Environment switch — admin only. Ops logins never see the trading side. */}
-      {isAdmin && onSwitchEnv && (
+      {/* Environment switch — admin and traders (Operations is read only for traders). Ops logins never see the trading side. */}
+      {onSwitchEnv && (role === 'admin' || role === 'trader') && (
         <div className={styles.envSwitch}>
           <button className={`${styles.envBtn} ${!isOpsEnv ? styles.envOn : ''}`} onClick={() => onSwitchEnv('trading')}>Trading</button>
           <button className={`${styles.envBtn} ${isOpsEnv ? styles.envOn : ''}`} onClick={() => onSwitchEnv('ops')}>Operations</button>

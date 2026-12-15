@@ -7,7 +7,7 @@ const FIELDS = { logo: '', company_cn: '', company: '', seller: '', signature: '
 
 // The seller's own details, printed on every invoice. Stored in the database,
 // never in the app's code.
-export default function OpsInvoiceSettings({ settings, ready, onChanged }) {
+export default function OpsInvoiceSettings({ settings, ready, readOnly = false, onChanged }) {
   const [form, setForm] = useState({ ...FIELDS, ...(settings || {}) })
   // Bank accounts: a list, one of them the default for new invoices
   const [banks, setBanks] = useState(() => invoiceBanks(settings))
@@ -65,9 +65,11 @@ export default function OpsInvoiceSettings({ settings, ready, onChanged }) {
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>Invoice settings</h1>
-          <p className={styles.sub}>Seller, bank accounts and defaults printed on the invoices</p>
+          <p className={styles.sub}>Seller, bank accounts and defaults printed on the invoices{readOnly ? ' · read only' : ''}</p>
         </div>
       </header>
+      {/* read only (trader logins): every field is shown, none can be changed */}
+      <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <div className={styles.card}>
         <div className={styles.cardTitle}>Seller</div>
         <div className={styles.gridForm}>
@@ -118,11 +120,14 @@ export default function OpsInvoiceSettings({ settings, ready, onChanged }) {
           {txt('payment_method', 'Payment method')}
         </div>
       </div>
-      <div className={styles.formRow}>
-        <button className={styles.btn} onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
-        {msg && <span className={styles.success}>{msg}</span>}
-        {error && <span className={styles.error}>{error}</span>}
-      </div>
+      {!readOnly && (
+        <div className={styles.formRow}>
+          <button className={styles.btn} onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save settings'}</button>
+          {msg && <span className={styles.success}>{msg}</span>}
+          {error && <span className={styles.error}>{error}</span>}
+        </div>
+      )}
+      </fieldset>
     </div>
   )
 }

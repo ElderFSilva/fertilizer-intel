@@ -8,7 +8,7 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
-  // Admin works in two environments; remember the last one used on this device.
+  // Admin and traders work in two environments; remember the last one used on this device.
   const [env, setEnv] = useState(() => {
     try { return localStorage.getItem('fertintel_env') === 'ops' ? 'ops' : 'trading' } catch { return 'trading' }
   })
@@ -67,13 +67,15 @@ export default function App() {
 
   const role = profile?.role || 'trader'
 
-  // Ops logins see Operations only. Admin switches between the two.
-  if (role === 'ops' || (role === 'admin' && env === 'ops')) {
+  // Ops logins see Operations only. Admin switches between the two; traders
+  // switch too, and see Operations read only.
+  const canSwitch = role === 'admin' || role === 'trader'
+  if (role === 'ops' || (canSwitch && env === 'ops')) {
     return (
       <Operations
         onLogout={handleLogout}
         role={role}
-        onSwitchEnv={role === 'admin' ? switchEnv : null}
+        onSwitchEnv={canSwitch ? switchEnv : null}
       />
     )
   }
@@ -84,7 +86,7 @@ export default function App() {
       user={session.user}
       profile={profile}
       role={role}
-      onSwitchEnv={role === 'admin' ? switchEnv : null}
+      onSwitchEnv={canSwitch ? switchEnv : null}
     />
   )
 }

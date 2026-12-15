@@ -1,13 +1,15 @@
 // ── Demurrage / despatch collection: the rules of the desk's control sheet ──
 // ("Laytime & Demurrages": the Demurrage Control table and the Demurrage Dashboard)
-// One line per client and discharge port on a vessel. The laytime calculation
+// One line per client on a vessel (all its lots and ports together: demurrage and
+// despatch are worked out on the client's total volume). The laytime calculation
 // itself is made outside the app; ops types its result here and follows the
 // collection:
 //   laytime sent   the day the calculation went to the client
 //   amount         above zero = demurrage (to receive) · below zero = despatch (to pay)
 //   status         Pending → Accepted & Not Paid → Paid
 //   days pending   today − laytime sent; it stops on the payment date once paid
-// A line exists for every client and port on a shipment as soon as its sales are
+// Every field can be typed over: client, port and tons show what the sales say
+// until ops types something else. A line exists for every client on a shipment as soon as its sales are
 // allocated ("Not sent" until something is typed). Lines for vessels or clients
 // that are not in the app are added by hand.
 // Pure functions: no cloud access here.
@@ -53,13 +55,33 @@ function build(record, base, today) {
   const paid = status === 'Paid'
   let days = null
   if (sent) days = paid ? (paidOn ? Math.max(0, dayNo(paidOn) - dayNo(sent)) : null) : dayNo(today) - dayNo(sent)
-  return { ...base, record: record || null, id: record?.id || null, sent, paidOn, amount, status, paid, days }
+  // What ops typed over wins; an empty field shows what the sales say
+  const client = (r.client && String(r.client).trim()) || base.client
+  // On a line from the sales, a saved port that is one of the lots' ports was
+  // filled in by the app, not typed over: the line shows all the lots' ports then.
+  const savedPort = r.port ? String(r.port).trim() : ''
+  const salesPorts = base.fromSales ? String(base.port || '').split(' / ').map(portKey) : []
+  const port = savedPort && !(base.fromSales && salesPorts.includes(portKey(savedPort))) ? savedPort : (base.port || savedPort || '')
+  const salesTons = base.salesTons ?? null
+  const typedTons = r.volume == null || r.volume === '' ? null : Number(r.volume)
+  const tons = typedTons ?? salesTons
+  return { ...base, salesClient: base.fromSales ? base.client : null, salesPort: base.fromSales ? base.port : null, client, port, salesTons, typedTons, tons, record: record || null, id: record?.id || null, sent, paidOn, amount, status, paid, days }
 }
+
+// The sales client a saved line belongs to: link_key is set the first time the
+// line is saved, so ops can retype the client's name without losing the link.
+const recKey = rec => (rec.link_key ? String(rec.link_key) : fold(rec.client))
+// "Santos" and "Santos / Paranaguá": every discharge port of the client's lots
+const joinPorts = ports => [...new Map(ports.filter(Boolean).map(p => [portKey(p), p])).values()].join(' / ')
+const has = rec => rec.laytime_sent || rec.amount != null || rec.paid_on || rec.status
 
 // Every line, vessel by vessel.
 //   shipments      — in the order they are listed everywhere (laycan, most recent first)
 //   rowsByShipment — the cargo breakdown rows of each shipment
 //   records        — the ops_demurrage rows
+// One line per client on a vessel: a client with two or more lots on the same
+// vessel has its demurrage / despatch worked out on the total volume, so its lots
+// make one line, with the tons added up and every discharge port shown.
 // Returns [{ key, vessel, shipment, lines: [...] }]: the shipments first, then the
 // vessels that exist only on this screen (the one with the latest laytime sent first).
 export function demurrageGroups(shipments, rowsByShipment, records, today) {
@@ -78,14 +100,27 @@ export function demurrageGroups(shipments, rowsByShipment, records, today) {
   shipments.forEach(sh => {
     const mine = left.get(`s:${sh.id}`) || []
     left.delete(`s:${sh.id}`)
-    const lines = [], seen = new Set()
+    // the client's lots on this vessel, added up
+    const byClient = new Map()
     ;(rowsByShipment[sh.id] || []).filter(r => !r.unsold && r.client).forEach(r => {
-      const k = `${fold(r.client)}|${portKey(r.port)}`
-      if (seen.has(k)) return
-      seen.add(k)
-      const i = mine.findIndex(rec => `${fold(rec.client)}|${portKey(rec.port)}` === k)
-      const rec = i >= 0 ? mine.splice(i, 1)[0] : null
-      lines.push(build(rec, { key: `${sh.id}|${k}`, shipment: sh, vessel: sh.vessel, client: r.client, port: r.port || '', fromSales: true }, today))
+      const k = fold(r.client)
+      if (!byClient.has(k)) byClient.set(k, { client: r.client, ports: [], tons: 0, lots: 0 })
+      const c = byClient.get(k)
+      c.ports.push(r.port); c.tons += Number(r.tons) || 0; c.lots += 1
+    })
+    const lines = []
+    byClient.forEach((c, k) => {
+      // the client's saved line: before this change there could be one per port, so
+      // the one with something typed on it is taken; any other stays as its own line
+      const cand = mine.filter(rec => recKey(rec) === k)
+      const pick = cand.find(has) || cand[0]
+      if (pick) mine.splice(mine.indexOf(pick), 1)
+      // the client's other saved lines with nothing typed on them are not shown
+      cand.filter(rec => rec !== pick && !has(rec)).forEach(rec => mine.splice(mine.indexOf(rec), 1))
+      lines.push(build(pick || null, {
+        key: `${sh.id}|${k}`, linkKey: k, shipment: sh, vessel: sh.vessel, client: c.client, port: joinPorts(c.ports),
+        salesTons: Math.round(c.tons * 1000) / 1000, lots: c.lots, fromSales: true,
+      }, today))
     })
     // typed here for this vessel, with no sale behind it in the app
     mine.forEach(rec => lines.push(build(rec, { key: rec.id, shipment: sh, vessel: sh.vessel, client: rec.client, port: rec.port || '', fromSales: false }, today)))

@@ -64,11 +64,17 @@ export function guessLaycan(text, saleDate) {
 // A shipment IS its vessel: "SMIRNI · Nov 2026"
 export const shipmentLabel = s => `${s.vessel}${s.laycan ? ` · ${s.laycan}` : ''}`
 
-export async function opsLoadAll() {
+// reader: a trader login, who sees Operations read only. A trader's own access
+// to the sales table shows only their own sales (the trading side relies on it),
+// so in Operations every sale and every login's name come through two read-only
+// database functions (ops-demurrage-volume-trader-read.sql) instead.
+export async function opsLoadAll({ reader = false } = {}) {
   const [sh, pa, sa] = await Promise.all([
     supabase.from('shipments').select('*').order('created_at', { ascending: false }),
     supabase.from('shipment_parcels').select('*'),
-    supabase.from('sales').select('id, trader_id, data, created_at').order('created_at', { ascending: false }),
+    reader
+      ? supabase.rpc('ops_read_sales')
+      : supabase.from('sales').select('id, trader_id, data, created_at').order('created_at', { ascending: false }),
   ])
   if (sh.error) throw sh.error
   if (pa.error) throw pa.error
@@ -76,7 +82,7 @@ export async function opsLoadAll() {
   const sales = (sa.data || []).map(r => ({ ...r.data, id: r.id, trader_id: r.trader_id, created_at: r.created_at }))
   let profiles = []
   try {
-    const { data } = await supabase.from('profiles').select('*')
+    const { data } = reader ? await supabase.rpc('ops_read_profiles') : await supabase.from('profiles').select('*')
     profiles = data || []
   } catch { /* trader labels fall back to a short id */ }
   // Invoice tables: each read stands alone, so Operations still opens if the
@@ -109,10 +115,15 @@ export async function opsLoadAll() {
 export async function opsSaveDemurrage(id, patch) {
   const row = { updated_at: new Date().toISOString() }
   Object.entries(patch).forEach(([k, v]) => { row[k] = v === '' || v === undefined ? null : v })
-  const q = id
-    ? supabase.from('ops_demurrage').update(row).eq('id', id)
-    : supabase.from('ops_demurrage').insert(row)
-  const { error } = await q
+  const run = r => (id ? supabase.from('ops_demurrage').update(r).eq('id', id) : supabase.from('ops_demurrage').insert(r))
+  let { error } = await run(row)
+  // before ops-demurrage-volume-trader-read.sql is run, the table has no
+  // volume / link_key columns: save the rest
+  if (error && /link_key|volume/.test(String(error.message || '')) && /column|schema cache/i.test(String(error.message || ''))) {
+    if (row.volume != null) throw new Error('The volume column is not set up in the database yet (run ops-demurrage-volume-trader-read.sql).')
+    const { link_key: _k, volume: _v, ...rest } = row
+    ;({ error } = await run(rest))
+  }
   if (error) throw error
 }
 

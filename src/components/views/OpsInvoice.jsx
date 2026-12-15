@@ -8,7 +8,7 @@ import { PAYMENT_TERMS, INVOICE_PAGE, invoiceBanks, bankFor, prefillInvoice, bui
 // exists. Client, product, discharge port and vessel are the sale's own.
 // Quantity and CFR price default to the sale's, and ops may override them for
 // this invoice only — the trader's sale is never changed.
-export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, invoices, issues, presets, settings, ready, onBack, onChanged, onSettings, lot, suggest = {} }) {
+export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, invoices, issues, presets, settings, ready, onBack, onChanged, onSettings, lot, suggest = {}, readOnly = false }) {
   const saved = invoices.find(i => i.parcel_id === parcel.id)
   const myIssues = issues.filter(i => i.parcel_id === parcel.id)
 
@@ -203,6 +203,8 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
 
       <div className={styles.invLayout}>
         <div className={styles.invCol}>
+          {/* read only (trader logins): the invoice is shown and can be printed, nothing can be changed or issued */}
+          <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: 'contents' }}>
           <div className={styles.card}>
             <div className={styles.cardTitle}>From the sale · final quantity and price can be changed here</div>
             <div className={styles.grid4}>
@@ -309,6 +311,7 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               </div>
             </div>
           </div>
+          </fieldset>
 
           <div className={styles.card}>
           <div className={styles.formRow}>
@@ -324,7 +327,8 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
         </div>
 
           <div className={styles.card}>
-            <div className={styles.cardTitle}>Issue</div>
+            <div className={styles.cardTitle}>{readOnly ? 'Issued invoices' : 'Issue'}</div>
+            {!readOnly && (<>
             <div className={styles.gridForm}>
               <div className={styles.field}>
                 <label className={styles.label}>Invoice date</label>
@@ -342,6 +346,8 @@ export default function OpsInvoice({ parcel, shipment, sale, parcels, saleById, 
               <button className={styles.btn} onClick={() => issue('commercial')} disabled={busy}>Issue commercial</button>
               <button className={styles.ghost} onClick={save} disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save without issuing'}</button>
             </div>
+            </>)}
+            {readOnly && myIssues.length === 0 && <span className={styles.note}>No invoice issued for this lot yet.</span>}
             {note && <span className={styles.success}>{note}</span>}
             {error && <span className={styles.error}>{error}</span>}
 
