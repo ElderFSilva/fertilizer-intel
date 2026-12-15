@@ -83,7 +83,7 @@ export default function TrackRecord({ scope, sales = [], salesLabel = '' }) {
       <header className={styles.header}>
         <div>
           <h1 className={styles.title}>Track Record</h1>
-          <p className={styles.sub}>Points = the 2-week move in the direction of the call (LONG and the mid rises 9% = +9; SHORT and it rises 3.8% = −3.8; NEUTRAL = 0). Range week = the mid moved less than {RANGE_PCT}% over the 2 weeks before the stance, so the stance is low conviction ("no call"). Follow last week = LONG if the mid rose the week before, SHORT if it fell. Every stance, graded against what the market actually did (same-week composite CFR mid — Argus/Fertecon/Agrinvest as available, following 2 weeks, ±1.5% threshold; hover a mid to see which sources formed it). Avg sold = volume-weighted Amsul GR done price in the stance week; Sold vs mkt +2wks = that price minus the mid two weeks later, USD/t — positive means the desk sold above where the market went.</p>
+          <p className={styles.sub}>Is the stance making us money, and when should we follow it?</p>
         </div>
       </header>
 
@@ -92,55 +92,70 @@ export default function TrackRecord({ scope, sales = [], salesLabel = '' }) {
 
       {!loading && record && (
         <>
-          {record.current && (
-            <div style={{
-              background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 16px',
-              margin: '0 0 12px', fontSize: 13, color: 'var(--text2)',
-            }}>
-              <b>Latest week ({fmtDate(record.current.week)}):</b>{' '}
-              {record.current.range
-                ? <><b style={{ color: '#d4a72c' }}>RANGE, low conviction — no call.</b> The mid moved {pts(record.current.priorMovePct)}% over the last 2 weeks (less than {RANGE_PCT}%). Lean less on the stance this week.</>
-                : <><b style={{ color: 'var(--accent)' }}>TREND.</b> The mid moved {pts(record.current.priorMovePct)}% over the last 2 weeks ({RANGE_PCT}% or more). The stance is a real call this week.</>}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-            <Tile label="Stance points (total)" value={<span style={{ color: ptsColor(s.points?.total) }}>{pts(s.points?.total)}</span>}
-              sub={s.points ? `${s.points.wins} wins avg ${pts(s.points.avgWin)} · ${s.points.losses} losses avg ${pts(s.points.avgLoss)}` : 'no scored weeks'} />
-            <Tile label="Trend weeks (real calls)" value={<span style={{ color: ptsColor(s.regime.trend.total ? s.regime.trend.points : null) }}>{s.regime.trend.total ? pts(s.regime.trend.points) : '—'}</span>}
-              sub={s.regime.trend.total ? `${frac(s.regime.trend)} right (${rate(s.regime.trend)})` : 'no trend weeks yet'} />
-            <Tile label="Range weeks (no call)" value={<span style={{ color: ptsColor(s.regime.range.total ? s.regime.range.points : null) }}>{s.regime.range.total ? pts(s.regime.range.points) : '—'}</span>}
-              sub={s.regime.range.total ? `stance ${frac(s.regime.range)} right · market stayed in ±1.5% in ${s.regime.range.stayedInBand}/${s.regime.range.total}` : 'no range weeks yet'} />
-            <Tile label="Follow last week (naive)" value={<span style={{ color: ptsColor(s.naive?.points) }}>{pts(s.naive?.points)}</span>}
-              sub={s.naive ? `${s.naive.correct}/${s.naive.n} right · stance ${pts(s.naive.stancePoints)} on the same ${s.naive.n} weeks` : 'not enough price history'} />
-            <Tile label="Always LONG (naive)" value={<span style={{ color: ptsColor(s.points?.alwaysLong) }}>{pts(s.points?.alwaysLong)}</span>}
-              sub={s.baseline ? `${s.baseline.alwaysLong}% right · always SHORT ${pts(s.points ? -s.points.alwaysLong : null)}, ${s.baseline.alwaysShort}% right` : 'no scored weeks'} />
-          </div>
-
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <Tile label="Overall hit rate" value={rate(s.overall)} sub={`${frac(s.overall)} scored · ${s.pending} pending${s.coinFlips ? ` · ${s.coinFlips} coin flip${s.coinFlips === 1 ? '' : 's'}` : ''}`} />
-            <Tile label="LONG calls" value={rate(s.byBias.LONG)} sub={frac(s.byBias.LONG)} />
-            <Tile label="SHORT calls" value={rate(s.byBias.SHORT)} sub={frac(s.byBias.SHORT)} />
-            <Tile label="NEUTRAL calls" value={rate(s.byBias.NEUTRAL)} sub={frac(s.byBias.NEUTRAL)} />
-          </div>
-
-          {s.points && (() => {
-            const n = s.baseline.n
-            const bars = [{ name: 'always LONG', v: s.points.alwaysLong }, { name: 'always SHORT', v: -s.points.alwaysLong }]
-            if (s.naive && s.naive.n === n) bars.push({ name: 'follow last week', v: s.naive.points })
-            const best = bars.reduce((a, b) => (b.v > a.v ? b : a))
-            const edge = s.points.total - best.v
-            const verdict = n < 10 ? `Too few weeks to judge (${n}). The bar to beat is ${pts(best.v)} points (${best.name}).`
-              : edge > 0 ? `The stance beats the best simple rule (${best.name}, ${pts(best.v)}) by ${edge.toFixed(1)} points. It is adding something.`
-              : `The stance is ${(-edge).toFixed(1)} points BEHIND just ${best.name} (${pts(best.v)}). No edge yet.`
-            const color = n < 10 ? 'var(--text3)' : edge > 0 ? 'var(--accent)' : 'var(--red)'
+          {(() => {
+            const n = s.baseline ? s.baseline.n : 0
+            const rules = s.points ? [
+              { name: 'always LONG', v: s.points.alwaysLong },
+              { name: 'always SHORT', v: -s.points.alwaysLong },
+              ...(s.naive && s.naive.n === n ? [{ name: 'follow last week', v: s.naive.points }] : []),
+            ] : []
+            const best = rules.length ? rules.reduce((x, y) => (y.v > x.v ? y : x)) : null
+            const ahead = best && s.points.total > best.v
+            const cur = record.current
+            const judged = n >= 10
             return (
-              <p style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text2)', margin: '14px 0 4px', maxWidth: 900 }}>
-                Over the {n} graded weeks the stance made <b style={{ color: ptsColor(s.points.total) }}>{pts(s.points.total)} points</b> while being right {s.overall.correct} times ({rate(s.overall)}).
-                {' '}In trend weeks it made <b>{pts(s.regime.trend.points)}</b>, in range weeks <b>{pts(s.regime.range.points)}</b>.
-                {' '}<b style={{ color }}>{verdict}</b>
-                {' '}<span style={{ color: 'var(--text3)' }}>(Calls are weekly and each is judged over 2 weeks, so neighbouring calls overlap; read totals as a score, not as money banked.)</span>
-              </p>
+              <>
+                <div style={{
+                  background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 12,
+                  padding: '14px 18px', margin: '0 0 14px', fontSize: 15, lineHeight: 1.6, maxWidth: 900,
+                }}>
+                  {best ? <>
+                    Stance <b style={{ color: ptsColor(s.points.total) }}>{pts(s.points.total)}</b> against <b>{pts(best.v)}</b> for the best simple rule ({best.name}).{' '}
+                    <b style={{ color: !judged ? 'var(--text3)' : ahead ? 'var(--accent)' : 'var(--red)' }}>
+                      {!judged ? `Too few weeks to judge yet (${n}).` : ahead ? 'The stance is ahead.' : 'The stance is behind. No edge yet.'}
+                    </b>
+                  </> : 'No graded weeks yet.'}
+                  {cur && <>
+                    {' '}This week:{' '}
+                    {cur.range
+                      ? <b style={{ color: '#d4a72c' }}>RANGE, low conviction. Don&apos;t lean on it.</b>
+                      : <b style={{ color: 'var(--accent)' }}>TREND, follow it.</b>}
+                  </>}
+                </div>
+
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                  <Tile label="Stance" value={<span style={{ color: ptsColor(s.points?.total) }}>{pts(s.points?.total)}</span>}
+                    sub={s.points ? `${n} calls · ${s.points.wins} won avg ${pts(s.points.avgWin)} · ${s.points.losses} lost avg ${pts(s.points.avgLoss)}` : 'no scored weeks'} />
+                  <Tile label="Best simple rule" value={best ? <span style={{ color: ptsColor(best.v) }}>{pts(best.v)}</span> : '—'}
+                    sub={best ? `${best.name} · ${rules.filter(r => r !== best).map(r => `${r.name} ${pts(r.v)}`).join(' · ')}` : 'no scored weeks'} />
+                  <Tile label="Trend vs range weeks"
+                    value={<><span style={{ color: ptsColor(s.regime.trend.total ? s.regime.trend.points : null) }}>{s.regime.trend.total ? pts(s.regime.trend.points) : '—'}</span>
+                      <span style={{ color: 'var(--text3)' }}> / </span>
+                      <span style={{ color: ptsColor(s.regime.range.total ? s.regime.range.points : null) }}>{s.regime.range.total ? pts(s.regime.range.points) : '—'}</span></>}
+                    sub={`${s.regime.trend.total} trend weeks / ${s.regime.range.total} range weeks`} />
+                </div>
+
+                <details style={{ margin: '14px 0 4px' }}>
+                  <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text3)', fontFamily: "'DM Mono', monospace" }}>How this is calculated</summary>
+                  <div style={{ marginTop: 10 }}>
+          <p style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text2)', margin: '0 0 12px', maxWidth: 900 }}>Points = the 2-week move in the direction of the call (LONG and the mid rises 9% = +9; SHORT and it rises 3.8% = −3.8; NEUTRAL = 0). Range week = the mid moved less than {RANGE_PCT}% over the 2 weeks before the stance, so the stance is low conviction ("no call"). Follow last week = LONG if the mid rose the week before, SHORT if it fell. Every stance, graded against what the market actually did (same-week composite CFR mid — Argus/Fertecon/Agrinvest as available, following 2 weeks, ±1.5% threshold; hover a mid to see which sources formed it). Avg sold = volume-weighted Amsul GR done price in the stance week; Sold vs mkt +2wks = that price minus the mid two weeks later, USD/t — positive means the desk sold above where the market went.</p>
+                    <p style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text2)', margin: '0 0 12px', maxWidth: 900 }}>
+                      Calls are weekly and each is judged over 2 weeks, so neighbouring calls overlap; read totals as a score, not as money banked.
+                      {cur && <> Latest week ({fmtDate(cur.week)}): the mid moved {pts(cur.priorMovePct)}% over the last 2 weeks; under {RANGE_PCT}% is range.</>}
+                      {s.regime.range.total > 0 && <> In range weeks the market stayed inside ±1.5% {s.regime.range.stayedInBand} of {s.regime.range.total} times.</>}
+                    </p>
+                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                      <Tile label="Overall hit rate" value={rate(s.overall)} sub={`${frac(s.overall)} scored · ${s.pending} pending${s.coinFlips ? ` · ${s.coinFlips} coin flip${s.coinFlips === 1 ? '' : 's'}` : ''}`} />
+                      <Tile label="Always LONG hit rate" value={s.baseline ? `${s.baseline.alwaysLong}%` : '—'} sub={s.baseline ? `always SHORT ${s.baseline.alwaysShort}%` : 'no scored weeks'} />
+                      <Tile label="Follow last week hit rate" value={s.naive ? `${Math.round(s.naive.correct / s.naive.n * 100)}%` : '—'} sub={s.naive ? `${s.naive.correct}/${s.naive.n}` : 'not enough history'} />
+                      <Tile label="Trend / range hit rate" value={`${rate(s.regime.trend)} / ${rate(s.regime.range)}`} sub={`${frac(s.regime.trend)} · ${frac(s.regime.range)}`} />
+                      <Tile label="LONG calls" value={rate(s.byBias.LONG)} sub={frac(s.byBias.LONG)} />
+                      <Tile label="SHORT calls" value={rate(s.byBias.SHORT)} sub={frac(s.byBias.SHORT)} />
+                      <Tile label="NEUTRAL calls" value={rate(s.byBias.NEUTRAL)} sub={frac(s.byBias.NEUTRAL)} />
+                    </div>
+                  </div>
+                </details>
+              </>
             )
           })()}
 
