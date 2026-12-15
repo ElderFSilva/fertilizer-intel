@@ -132,21 +132,6 @@ export default function OpsPayments({ shipments, rowsByShipment, payments, invoi
         ) : (
           <div className={styles.tableWrap}>
             <table className={`${styles.table} ${styles.payTable}`}>
-              <thead>
-                <tr>
-                  <th className={styles.th}>Client</th>
-                  <th className={styles.th}>LG ref</th>
-                  <th className={`${styles.th} ${styles.r}`}>Total amount (USD)</th>
-                  <th className={styles.th}>Status</th>
-                  <th className={styles.th}>Payment terms</th>
-                  <th className={styles.th}>BL date</th>
-                  <th className={styles.th}>Docs sent date</th>
-                  <th className={styles.th}>Payment due date</th>
-                  <th className={styles.th}>Payment received date</th>
-                  <th className={`${styles.th} ${styles.r}`}>Amount received</th>
-                  <th className={`${styles.th} ${styles.r}`}>Delay days</th>
-                </tr>
-              </thead>
               <tbody>
                 {groups.map(g => {
                   const gt = paymentTotals(g.lines)
@@ -158,6 +143,19 @@ export default function OpsPayments({ shipments, rowsByShipment, payments, invoi
                       {g.shipment.laycan ? ` · ${g.shipment.laycan}` : ''} · {g.lines.length} lot{g.lines.length !== 1 ? 's' : ''} · received {usd(gt.received)} · pending {usd(gt.pending)}
                       {gt.nOverdue > 0 && <span style={{ color: STATUS_STYLE.Overdue.color }}> · overdue {usd(gt.overdue)}</span>}
                     </td>
+                  </tr>
+                  <tr className={styles.payHead}>
+                    <th className={styles.th}>Client</th>
+                    <th className={styles.th}>LG ref</th>
+                    <th className={`${styles.th} ${styles.r}`}>Total amount (USD)</th>
+                    <th className={styles.th}>Status</th>
+                    <th className={styles.th}>Payment terms</th>
+                    <th className={styles.th}>BL date</th>
+                    <th className={styles.th}>Docs sent date</th>
+                    <th className={styles.th}>Payment due date</th>
+                    <th className={styles.th}>Payment received date</th>
+                    <th className={`${styles.th} ${styles.r}`}>Amount received</th>
+                    <th className={`${styles.th} ${styles.r}`}>Delay days</th>
                   </tr>
                   {g.lines.map(l => (
                   <tr key={l.parcelId} className={styles.tr}>

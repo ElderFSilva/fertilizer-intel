@@ -214,3 +214,4 @@
 .suggestItemOn { background: var(--bg3); }
 .suggestMain { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggestSub { font-size: 11px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.payHead .th { padding-top: 7px; padding-bottom: 7px; }
