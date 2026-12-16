@@ -18,6 +18,7 @@ const NAV_OPS = [
   { id: 'unallocated', icon: '⇥', label: 'Unallocated sales' },
   { id: 'payments', icon: '$', label: 'Payment tracking' },
   { id: 'demurrage', icon: '⏱', label: 'Demurrage' },
+  { id: 'volume', icon: '▤', label: 'Volume report' },
   { id: 'activity', icon: '☰', label: 'Activity log' },
   { id: 'invsettings', icon: '⚙', label: 'Invoice settings' },
 ]
