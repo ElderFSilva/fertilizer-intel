@@ -215,3 +215,18 @@
 .suggestMain { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .suggestSub { font-size: 11px; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .payHead .th { padding-top: 7px; padding-bottom: 7px; }
+
+/* Year switch on Shipments: one segmented control, same look as the Trading/Operations switch */
+.headerRight { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.yearSwitch {
+  display: inline-flex; gap: 3px; padding: 3px;
+  background: var(--bg3); border: 1px solid var(--border); border-radius: 8px;
+}
+.yearBtn {
+  border: none; background: transparent; color: var(--text3);
+  font-family: 'DM Mono', monospace; font-size: 12px;
+  padding: 7px 14px; border-radius: 6px; transition: all 0.15s; white-space: nowrap;
+}
+.yearBtn:hover { color: var(--text); }
+.yearOn { background: var(--accent-dim); color: var(--accent) !important; }
+.yearCount { margin-left: 6px; font-size: 10px; opacity: 0.7; }

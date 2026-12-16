@@ -48,6 +48,12 @@ export function laycanRank(laycan) {
 }
 export const byLaycan = (a, b) => laycanRank(b.laycan) - laycanRank(a.laycan) || String(b.created_at).localeCompare(String(a.created_at))
 
+// The laycan's year ("Feb 2027" -> 2027), or null when the laycan is not a month.
+export function laycanYear(laycan) {
+  const r = laycanRank(laycan)
+  return r < 0 ? null : Math.floor(r / 12)
+}
+
 // Best guess of the laycan month from what the trader typed on the sale
 // ("Dec 1-15", "TBN December"). Ops can always pick another month.
 export function guessLaycan(text, saleDate) {

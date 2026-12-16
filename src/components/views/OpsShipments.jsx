@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import styles from './Ops.module.css'
 import Suggest from './Suggest.jsx'
 import OpsUnallocated from './OpsUnallocated.jsx'
-import { opsCreateShipment, opsErrorText, isTBN, num, fmtN, fmtT, laycanOptions, byLaycan } from '../../cloudOps.js'
+import { opsCreateShipment, opsErrorText, isTBN, num, fmtN, fmtT, laycanOptions, byLaycan, laycanYear } from '../../cloudOps.js'
 
 const EMPTY = { vessel: '', laycan: '' }
+const YEAR_KEY = 'fertintel.ops.shipmentsYear'
+const savedYear = () => { try { return localStorage.getItem(YEAR_KEY) || '' } catch { return '' } }
 
 // A shipment is a vessel. It is created with the vessel name (or the TBN name)
 // and a laycan month; sales are then allocated to it.
@@ -15,8 +17,25 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
   const [error, setError] = useState('')
   const [fVessel, setFVessel] = useState('')
   const [fLaycan, setFLaycan] = useState('')
+  const [year, setYear] = useState(savedYear) // '' = all years
 
-  const open = shipments.filter(s => s.status !== 'closed')
+  // Years come from the shipments' laycans, newest first. A shipment whose
+  // laycan is not a month shows only under "All".
+  const yearCounts = {}
+  shipments.forEach(s => { const y = laycanYear(s.laycan); if (y) yearCounts[y] = (yearCounts[y] || 0) + 1 })
+  const years = Object.keys(yearCounts).sort((a, b) => b - a)
+  // A remembered year that no longer has shipments falls back to All
+  const fYear = years.includes(year) ? year : ''
+  const inYear = s => !fYear || String(laycanYear(s.laycan)) === fYear
+  const yearShipments = shipments.filter(inYear)
+
+  function pickYear(y) {
+    setYear(y)
+    try { y ? localStorage.setItem(YEAR_KEY, y) : localStorage.removeItem(YEAR_KEY) } catch { /* private mode */ }
+  }
+
+  // The summary cards follow the year (unallocated sales have no vessel yet, so they stay all)
+  const open = yearShipments.filter(s => s.status !== 'closed')
   const totals = id => {
     const rows = rowsByShipment[id] || []
     return {
@@ -31,10 +50,17 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
   const unallocTons = unallocated.reduce((a, s) => a + num(s.volume), 0)
 
   // By laycan month, the most recent on top
-  const sorted = [...shipments].sort(byLaycan)
+  const sorted = [...yearShipments].sort(byLaycan)
 
-  const vesselNames = [...new Set(shipments.map(s => s.vessel).filter(Boolean))].sort((a, b) => a.localeCompare(b))
-  const laycans = [...new Set(shipments.map(s => s.laycan).filter(Boolean))]
+  // The vessel and laycan lists only offer what is in the chosen year
+  const vesselNames = [...new Set(yearShipments.map(s => s.vessel).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const laycans = [...new Set(sorted.map(s => s.laycan).filter(Boolean))]
+  // Drop a vessel/laycan filter that is not in the newly chosen year
+  useEffect(() => {
+    if (fVessel && !vesselNames.includes(fVessel)) setFVessel('')
+    if (fLaycan && !laycans.includes(fLaycan)) setFLaycan('')
+  }, [fYear]) // eslint-disable-line react-hooks/exhaustive-deps
+  const yr = fYear ? ` · ${fYear}` : ''
   const shown = sorted.filter(s => (!fVessel || s.vessel === fVessel) && (!fLaycan || s.laycan === fLaycan))
 
   async function create() {
@@ -61,7 +87,24 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
           <h1 className={styles.title}>Operations</h1>
           <p className={styles.sub}>Shipments by vessel · sales allocated by ops · the trader's sale is never edited here</p>
         </div>
-        {!readOnly && <button className={styles.btn} onClick={() => { setShowNew(v => !v); setError('') }}>{showNew ? 'Cancel' : '+ New shipment'}</button>}
+        <div className={styles.headerRight}>
+          {years.length > 0 && (
+            <div className={styles.yearSwitch} role="group" aria-label="Laycan year">
+              {['', ...years].map(y => (
+                <button
+                  key={y || 'all'}
+                  className={`${styles.yearBtn} ${fYear === y ? styles.yearOn : ''}`}
+                  aria-pressed={fYear === y}
+                  title={y ? `Shipments with a ${y} laycan` : 'Shipments of every year'}
+                  onClick={() => pickYear(y)}
+                >
+                  {y || 'All years'}{y && <span className={styles.yearCount}>{yearCounts[y]}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+          {!readOnly && <button className={styles.btn} onClick={() => { setShowNew(v => !v); setError('') }}>{showNew ? 'Cancel' : '+ New shipment'}</button>}
+        </div>
       </header>
 
       {showNew && (
@@ -89,7 +132,7 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
       <div className={styles.statsGrid}>
         <div className={styles.statCard}>
           <div className={styles.statNum}>{open.length}</div>
-          <div className={styles.statLbl}>Open shipments</div>
+          <div className={styles.statLbl}>Open shipments{yr}</div>
         </div>
         <div className={styles.statCard}>
           <div className={`${styles.statNum} ${unallocated.length ? styles.statAmber : ''}`}>{unallocated.length}</div>
@@ -97,18 +140,18 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
         </div>
         <div className={styles.statCard}>
           <div className={styles.statNum}>{fmtT(allocatedOpenTons)} t</div>
-          <div className={styles.statLbl}>Allocated · open shipments</div>
+          <div className={styles.statLbl}>Allocated · open shipments{yr}</div>
         </div>
         <div className={styles.statCard}>
           <div className={styles.statNum}>{open.filter(s => isTBN(s.vessel)).length}</div>
-          <div className={styles.statLbl}>Vessels still TBN</div>
+          <div className={styles.statLbl}>Vessels still TBN{yr}</div>
         </div>
       </div>
 
       <section className={styles.section}>
         <h2 className={styles.sectionTitle}>
-          <span>Shipments</span>
-          {shipments.length > 0 && (
+          <span>Shipments{yr}</span>
+          {yearShipments.length > 0 && (
             <span className={styles.filters}>
               <select className={`${styles.select} ${styles.filterSelect}`} value={fVessel} onChange={e => setFVessel(e.target.value)}>
                 <option value="">All vessels</option>
@@ -122,7 +165,9 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
             </span>
           )}
         </h2>
-        {sorted.length === 0 ? (
+        {shipments.length > 0 && sorted.length === 0 ? (
+          <p className={styles.none}>No shipment with a {fYear} laycan.</p>
+        ) : sorted.length === 0 ? (
           <p className={styles.none}>No shipments yet. Create one with "+ New shipment", or tick sales below and allocate them to a new vessel.</p>
         ) : shown.length === 0 ? (
           <p className={styles.none}>No shipment matches the filter.</p>
