@@ -94,13 +94,15 @@ export async function opsLoadAll({ reader = false } = {}) {
   // Invoice tables: each read stands alone, so Operations still opens if the
   // invoice SQL has not been run yet (invoicesReady tells the screens).
   const safe = async q => { try { const { data, error } = await q; return error ? null : (data || []) } catch { return null } }
-  const [invoices, issues, presets, settingsRows, payments, demurrage] = await Promise.all([
+  const [invoices, issues, presets, settingsRows, payments, demurrage, volumeHistory] = await Promise.all([
     safe(supabase.from('ops_invoices').select('*')),
     safe(supabase.from('ops_invoice_issues').select('*').order('created_at', { ascending: true })),
     safe(supabase.from('ops_invoice_presets').select('*').order('label', { ascending: true })),
     safe(supabase.from('ops_settings').select('*')),
     safe(supabase.from('ops_payments').select('*')),
     safe(supabase.from('ops_demurrage').select('*').order('created_at', { ascending: true })),
+    // Past vessels loaded from the desk's Cargo Breakdown workbooks (volume report only)
+    safe(supabase.from('ops_volume_history').select('*')),
   ])
   const invoiceSettings = (settingsRows || []).find(r => r.key === 'invoice')?.value || {}
   return {
@@ -109,6 +111,7 @@ export async function opsLoadAll({ reader = false } = {}) {
     invoicesReady: invoices !== null && issues !== null && settingsRows !== null,
     payments: payments || [], paymentsReady: payments !== null,
     demurrage: demurrage || [], demurrageReady: demurrage !== null,
+    volumeHistory: volumeHistory || [],
   }
 }
 

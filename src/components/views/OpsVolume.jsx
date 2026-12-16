@@ -10,14 +10,14 @@ import { DIMENSIONS, dimLabel, volumeLines, monthsIn, monthLabel, filterLines, c
 const pct = x => `${(x * 100).toFixed(1)}%`
 const EMPTY = { from: '', to: '', status: '', client: '', product: '', port: '', vessel: '', trader: '', withUnallocated: false }
 
-export default function OpsVolume({ shipments, rowsByShipment, unallocated, traderNames }) {
+export default function OpsVolume({ shipments, rowsByShipment, unallocated, history, traderNames }) {
   const [f, setF] = useState(EMPTY)
   const [dim1, setDim1] = useState('client')
   const [dim2, setDim2] = useState('')
   const [family, setFamily] = useState(false)
   const set = patch => setF(x => ({ ...x, ...patch }))
 
-  const all = useMemo(() => volumeLines({ shipments, rowsByShipment, unallocated, traderNames }), [shipments, rowsByShipment, unallocated, traderNames])
+  const all = useMemo(() => volumeLines({ shipments, rowsByShipment, unallocated, history, traderNames }), [shipments, rowsByShipment, unallocated, history, traderNames])
   const months = useMemo(() => monthsIn(all), [all])
   const base = all.filter(l => f.withUnallocated || l.onVessel)
   const lines = useMemo(() => filterLines(all, { ...f, family }), [all, f, family])

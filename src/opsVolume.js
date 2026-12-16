@@ -7,6 +7,9 @@
 //   · the period follows the shipment's LAYCAN MONTH, not the sale date
 //   · unsold volume on a vessel is never counted as sold (shown apart)
 //   · sales not yet on a vessel are left out unless asked for
+//   · past vessels (2025) come from the table ops_volume_history, one row per
+//     Cargo Breakdown line, loaded by SQL from the desk's workbooks. They are
+//     closed vessels with no trader (Elder, 2026-12-16) and touch nothing else.
 // Texts are grouped without regard to case and spacing ("Ferticel" and
 // "FERTICEL " are one client), shown in their most used spelling.
 import * as XLSX from 'xlsx'
@@ -47,7 +50,8 @@ export const monthLabel = rank => (rank >= 0 ? `${MONTHS[rank % 12]} ${Math.floo
 // Every line the report can count.
 //   rowsByShipment — breakdownRows() of each shipment
 //   unallocated    — sales on no shipment yet
-export function volumeLines({ shipments, rowsByShipment, unallocated = [], traderNames = {} }) {
+//   history        — rows of ops_volume_history (past vessels)
+export function volumeLines({ shipments, rowsByShipment, unallocated = [], history = [], traderNames = {} }) {
   const out = []
   const trader = s => (s ? traderNames[s.trader_id] || 'Trader' : '—')
   shipments.forEach(sh => {
@@ -65,6 +69,17 @@ export function volumeLines({ shipments, rowsByShipment, unallocated = [], trade
           tons: num(p.tons), soldTons: p.unsold ? 0 : num(p.soldTons), price: p.unsold ? 0 : num(p.price),
         })
       })
+    })
+  })
+  history.forEach(h => {
+    const sh = { vessel: h.vessel, laycan: h.laycan }
+    out.push({
+      lotKey: `hist:${h.id}`, shipmentId: `hist:${h.vessel}|${h.laycan}`, vessel: shipmentLabel(sh), status: 'closed',
+      month: laycanRank(h.laycan), onVessel: true, unsold: false, history: true,
+      ref: h.lg_ref || '', client: h.client || '—', trader: '—',
+      product: h.product || '', port: h.port || '', loadPort: h.load_port || '',
+      saleDate: '',
+      tons: num(h.final_qty), soldTons: num(h.sold_qty) || num(h.final_qty), price: num(h.price),
     })
   })
   unallocated.forEach(s => {

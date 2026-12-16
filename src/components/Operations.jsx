@@ -40,7 +40,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
   const [openId, setOpenId] = useState(null)
   const [target, setTarget] = useState('')        // shipment preselected on the allocation bar
   const [payVessel, setPayVessel] = useState('')  // vessel preselected on the payment tracking filter
-  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false, payments: [], paymentsReady: false, demurrage: [], demurrageReady: false })
+  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false, payments: [], paymentsReady: false, demurrage: [], demurrageReady: false, volumeHistory: [] })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -215,7 +215,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
           />
         )}
         {view === 'volume' && (
-          <OpsVolume shipments={shipments} rowsByShipment={rowsByShipment} unallocated={unallocated} traderNames={traderNames} />
+          <OpsVolume shipments={shipments} rowsByShipment={rowsByShipment} unallocated={unallocated} history={data.volumeHistory} traderNames={traderNames} />
         )}
         {view === 'activity' && (
           <OpsActivity shipments={shipments} parcels={parcels} saleById={saleById} profiles={profiles} />
