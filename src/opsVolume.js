@@ -24,6 +24,7 @@ export const DIMENSIONS = [
   { id: 'loadPort', label: 'Load port' },
   { id: 'vessel', label: 'Vessel' },
   { id: 'month', label: 'Laycan month' },
+  { id: 'year', label: 'Year' },
   { id: 'trader', label: 'Trader' },
 ]
 export const dimLabel = id => DIMENSIONS.find(d => d.id === id)?.label || 'Total'
@@ -46,6 +47,9 @@ export function productFamily(p) {
 const keyOf = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const monthLabel = rank => (rank >= 0 ? `${MONTHS[rank % 12]} ${Math.floor(rank / 12)}` : 'No laycan month')
+export const yearOf = rank => (rank >= 0 ? Math.floor(rank / 12) : null)
+// "Paranaguá - BR" (as the workbooks write it) and "Paranaguá" are one port
+const portText = v => String(v ?? '').trim().replace(/\s+/g, ' ').replace(/\s+-\s+[A-Za-z]{2}$/, '')
 
 // Every line the report can count.
 //   rowsByShipment — breakdownRows() of each shipment
@@ -101,14 +105,20 @@ export function monthsIn(lines) {
   return [...new Set(lines.map(l => l.month).filter(m => m >= 0))].sort((a, b) => a - b)
 }
 
-// f: { from, to (month ranks or ''), status ('open'|'closed'|''), client, product, port, vessel, trader (keys or ''), withUnallocated, family }
+// The laycan years present in the lines, newest first
+export function yearsIn(lines) {
+  return [...new Set(lines.map(l => yearOf(l.month)).filter(y => y != null))].sort((a, b) => b - a)
+}
+
+// f: { year, from, to (month ranks or ''), status ('open'|'closed'|''), client, product, port, vessel, trader (keys or ''), withUnallocated, family }
 export function filterLines(lines, f) {
   return lines.filter(l => {
     if (!l.onVessel && !f.withUnallocated) return false
+    if (f.year && String(yearOf(l.month)) !== String(f.year)) return false
     if (f.from !== '' && f.from != null && !(l.month >= +f.from)) return false
     if (f.to !== '' && f.to != null && !(l.month >= 0 && l.month <= +f.to)) return false
     if (f.status && l.onVessel && l.status !== f.status) return false
-    for (const d of ['client', 'port', 'trader']) if (f[d] && keyOf(l[d]) !== f[d]) return false
+    for (const d of ['client', 'port', 'trader']) if (f[d] && keyOf(valueOf(l, d)) !== f[d]) return false
     if (f.product && keyOf(valueOf(l, 'product', f.family)) !== f.product) return false
     if (f.vessel && l.vessel !== f.vessel) return false
     return true
@@ -119,6 +129,8 @@ export function filterLines(lines, f) {
 export function valueOf(l, dim, family) {
   if (dim === 'product') return (family ? productFamily(l.product) : l.product) || '—'
   if (dim === 'month') return monthLabel(l.month)
+  if (dim === 'year') return l.month >= 0 ? String(yearOf(l.month)) : 'No laycan'
+  if (dim === 'port' || dim === 'loadPort') return portText(l[dim]) || '—'
   if (dim === 'total') return 'Total'
   return String(l[dim] ?? '').trim().replace(/\s+/g, ' ') || '—'
 }
@@ -133,9 +145,9 @@ function groupText(lines, dim, family) {
   const m = new Map()
   lines.forEach(l => {
     const v = valueOf(l, dim, family)
-    const k = dim === 'vessel' ? `${l.shipmentId}|${v}` : dim === 'month' ? String(l.month) : keyOf(v)
+    const k = dim === 'vessel' ? `${l.shipmentId}|${v}` : dim === 'month' ? String(l.month) : dim === 'year' ? String(yearOf(l.month)) : keyOf(v)
     let g = m.get(k)
-    if (!g) { g = { key: dim === 'vessel' ? l.vessel : k, spell: {}, lines: [], order: dim === 'month' ? l.month : null }; m.set(k, g) }
+    if (!g) { g = { key: dim === 'vessel' ? l.vessel : k, spell: {}, lines: [], order: dim === 'month' ? l.month : dim === 'year' ? (yearOf(l.month) ?? -1) : null }; m.set(k, g) }
     g.spell[v] = (g.spell[v] || 0) + 1
     g.lines.push(l)
   })
@@ -181,7 +193,7 @@ export function groupLines(lines, dim1, dim2, family) {
 }
 
 function sortGroups(arr, dim, sold) {
-  if (dim === 'month') arr.sort((a, b) => (a.order ?? -1) - (b.order ?? -1))
+  if (dim === 'month' || dim === 'year') arr.sort((a, b) => (a.order ?? -1) - (b.order ?? -1))
   else if (dim === 'vessel') {
     const first = {}
     sold.forEach(l => { if (first[l.vessel] == null || l.month < first[l.vessel]) first[l.vessel] = l.month })
