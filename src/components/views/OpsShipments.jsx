@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, Fragment } from 'react'
 import styles from './Ops.module.css'
 import Suggest from './Suggest.jsx'
 import OpsUnallocated from './OpsUnallocated.jsx'
@@ -8,9 +8,26 @@ const EMPTY = { vessel: '', laycan: '' }
 const YEAR_KEY = 'fertintel.ops.shipmentsYear'
 const savedYear = () => { try { return localStorage.getItem(YEAR_KEY) || '' } catch { return '' } }
 
+// Past vessels (2025) live in ops_volume_history, one row per Cargo Breakdown
+// line. They are listed here as closed shipments, read only: a click opens their
+// lines in place. They have no sales behind them, so they never reach payments,
+// demurrage, invoices or the trading side.
+function historyShipments(history) {
+  const m = new Map()
+  ;(history || []).forEach(h => {
+    const id = `hist:${h.vessel}|${h.laycan}`
+    if (!m.has(id)) m.set(id, { id, vessel: h.vessel, laycan: h.laycan, status: 'closed', history: true, created_at: '', lines: [] })
+    m.get(id).lines.push(h)
+  })
+  m.forEach(s => s.lines.sort((a, b) => String(a.source_file).localeCompare(String(b.source_file)) || a.source_row - b.source_row))
+  return [...m.values()]
+}
+
 // A shipment is a vessel. It is created with the vessel name (or the TBN name)
 // and a laycan month; sales are then allocated to it.
-export default function OpsShipments({ shipments, rowsByShipment, unallocated, onOpen, onChanged, allocProps, suggest, readOnly = false }) {
+export default function OpsShipments({ shipments: liveShipments, rowsByShipment, unallocated, history, onOpen, onChanged, allocProps, suggest, readOnly = false }) {
+  const shipments = useMemo(() => [...liveShipments, ...historyShipments(history)], [liveShipments, history])
+  const [expanded, setExpanded] = useState('')
   const [showNew, setShowNew] = useState(false)
   const [form, setForm] = useState(EMPTY)
   const [busy, setBusy] = useState(false)
@@ -37,6 +54,17 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
   // The summary cards follow the year (unallocated sales have no vessel yet, so they stay all)
   const open = yearShipments.filter(s => s.status !== 'closed')
   const totals = id => {
+    const past = shipments.find(s => s.id === id && s.history)
+    if (past) {
+      const ls = past.lines
+      return {
+        n: ls.length,
+        tons: ls.reduce((a, l) => a + num(l.final_qty), 0),
+        usd: ls.reduce((a, l) => a + num(l.final_qty) * num(l.price), 0),
+        ports: [...new Set(ls.map(l => l.port).filter(Boolean))].join(' · '),
+        loads: [...new Set(ls.map(l => l.load_port).filter(Boolean))].join(' · '),
+      }
+    }
     const rows = rowsByShipment[id] || []
     return {
       n: rows.length,
@@ -190,8 +218,10 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
               <tbody>
                 {shown.map(s => {
                   const t = totals(s.id)
+                  const open = () => (s.history ? setExpanded(x => (x === s.id ? '' : s.id)) : onOpen(s.id))
                   return (
-                    <tr key={s.id} className={`${styles.tr} ${styles.trClick}`} onClick={() => onOpen(s.id)}>
+                    <Fragment key={s.id}>
+                    <tr className={`${styles.tr} ${styles.trClick}`} onClick={open}>
                       <td className={`${styles.td} ${styles.ref}`}>{s.vessel}{isTBN(s.vessel) && <span className={`${styles.pill} ${styles.pillTbn}`}>TBN</span>}</td>
                       <td className={styles.td}>{s.laycan || '—'}</td>
                       <td className={styles.td}>{t.loads || '—'}</td>
@@ -199,9 +229,45 @@ export default function OpsShipments({ shipments, rowsByShipment, unallocated, o
                       <td className={`${styles.td} ${styles.r}`}>{t.n}</td>
                       <td className={`${styles.td} ${styles.r}`}>{fmtT(t.tons)}</td>
                       <td className={`${styles.td} ${styles.r}`}>{fmtN(t.usd)}</td>
-                      <td className={styles.td}><span className={`${styles.pill} ${s.status === 'closed' ? styles.pillClosed : styles.pillOpen}`}>{s.status}</span></td>
-                      <td className={styles.td}><button className={styles.small} onClick={e => { e.stopPropagation(); onOpen(s.id) }}>Open</button></td>
+                      <td className={styles.td}><span className={`${styles.pill} ${s.status === 'closed' ? styles.pillClosed : styles.pillOpen}`}>{s.status}</span>{s.history && <span className={`${styles.pill} ${styles.pillClosed}`} style={{ marginLeft: 6 }} title="Loaded from the Cargo Breakdown workbook, read only">record</span>}</td>
+                      <td className={styles.td}><button className={styles.small} onClick={e => { e.stopPropagation(); open() }}>{s.history && expanded === s.id ? 'Close' : 'Open'}</button></td>
                     </tr>
+                    {s.history && expanded === s.id && (
+                      <tr className={styles.tr}>
+                        <td className={styles.td} colSpan={9}>
+                          <table className={styles.table}>
+                            <thead>
+                              <tr>
+                                <th className={styles.th}>Client</th>
+                                <th className={styles.th}>LG ref</th>
+                                <th className={styles.th}>Load</th>
+                                <th className={styles.th}>Discharge</th>
+                                <th className={styles.th}>Product</th>
+                                <th className={`${styles.th} ${styles.r}`}>Tons</th>
+                                <th className={`${styles.th} ${styles.r}`}>USD/t</th>
+                                <th className={`${styles.th} ${styles.r}`}>USD</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {s.lines.map(l => (
+                                <tr key={l.id} className={styles.tr}>
+                                  <td className={styles.td}>{l.client}</td>
+                                  <td className={`${styles.td} ${styles.ref}`}>{l.lg_ref || '—'}</td>
+                                  <td className={styles.td}>{l.load_port || '—'}</td>
+                                  <td className={styles.td}>{l.port || '—'}</td>
+                                  <td className={styles.td}>{l.product}</td>
+                                  <td className={`${styles.td} ${styles.r}`}>{fmtT(num(l.final_qty))}</td>
+                                  <td className={`${styles.td} ${styles.r}`}>{num(l.price) ? fmtN(num(l.price)) : '—'}</td>
+                                  <td className={`${styles.td} ${styles.r}`}>{num(l.price) ? fmtN(num(l.final_qty) * num(l.price)) : '—'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          <p className={styles.none}>Record from the Cargo Breakdown workbook ({s.lines[0].source_file}), read only. Not in payments, demurrage or invoices.</p>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   )
                 })}
               </tbody>

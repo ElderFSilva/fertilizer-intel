@@ -138,6 +138,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             shipments={shipments}
             rowsByShipment={rowsByShipment}
             unallocated={unallocated}
+            history={data.volumeHistory}
             suggest={suggest}
             readOnly={readOnly}
             onOpen={openShipment}
