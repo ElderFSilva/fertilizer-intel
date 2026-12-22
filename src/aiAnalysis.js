@@ -336,7 +336,7 @@ async function buildLearningContext(scope) {
   const parts = []
   parts.push('### YOUR PAST STANCES, GRADED (computed, authoritative)')
   parts.push(trackRecordText(record))
-  parts.push(`Stance regime: from ${STANCE_REGIME_FROM} the weekly stance is taken on Monday after the complete prior-week data set is in (prices, line-up, pace, barter, FX, purchase %) and graded from that week's Thursday print; stances dated 2026-10-15 to 2026-10-22 were taken Friday after the close; earlier ones on Monday without the full set. Grades are comparable but the regimes are not pooled as equals.`)
+  parts.push(`Stance regime: from ${STANCE_REGIME_FROM} the weekly stance is taken on Monday after the complete prior-week data set is in (prices, line-up, pace, barter, FX, purchase %); stances dated 2026-10-15 to 2026-10-22 were taken Friday after the close; earlier ones on Monday without the full set. Grades are comparable but the regimes are not pooled as equals.`)
   if (lessons) parts.push('### DESK LESSONS (taught by the admin - treat as established desk knowledge)\n' + lessons)
   return parts.join('\n')
 }

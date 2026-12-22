@@ -1,22 +1,26 @@
 import { useState, useEffect } from 'react'
 import styles from './MarketData.module.css'
-import { buildTrackRecord, RANGE_PCT } from '../../learningLoop.js'
+import { buildTrackRecord, verdictText, fmtUsd, RANGE_PCT, MIN_SEPARATE_CALLS } from '../../learningLoop.js'
 
-// ── Track Record: how right has the system's stance been? ──
-// Outcomes are recomputed from the positioning log + Argus prices on every
-// load — nothing stored, nothing editable, nothing to drift.
+// ── Track Record: did the stance beat a simple rule, and did we follow it? ──
+// Outcomes are recomputed from the positioning log + published prices on every
+// load — nothing stored, nothing editable, nothing to drift. The scoring rules
+// are at the top of learningLoop.js.
 
-function fmtDate(v) {
+const fmtDay = v => {
   if (!v) return '—'
-  const d = new Date(String(v).slice(0, 10) + 'T00:00:00')
-  return isNaN(d.getTime()) ? v : d.toLocaleDateString('en-US', { year: '2-digit', month: 'short', day: 'numeric' })
+  const d = new Date(v + 'T00:00:00')
+  return isNaN(d.getTime()) ? v : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+// The day the stance was taken, in Brazil time like the grading
+const fmtTaken = v => {
+  const d = new Date(v)
+  return !v || isNaN(d.getTime()) ? '—' : d.toLocaleDateString('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short', month: 'short', day: 'numeric' })
 }
 
 const BIAS_COLOR = { LONG: 'var(--accent)', SHORT: 'var(--red)', NEUTRAL: '#d4a72c', COIN_FLIP: 'var(--text3)' }
 const BIAS_LABEL = { COIN_FLIP: 'COIN FLIP' }
-const RESULT_ICON = { correct: '✓', wrong: '✗', pending: '⏳', coin_flip: '○' }
-const RESULT_LABEL = { coin_flip: 'not graded' }
-const RESULT_COLOR = { correct: 'var(--accent)', wrong: 'var(--red)', pending: 'var(--text3)', coin_flip: 'var(--text3)' }
+const BIAS_MEANING = { LONG: 'hold', SHORT: 'sell', NEUTRAL: 'flat market', COIN_FLIP: 'no call' }
 
 function Tile({ label, value, sub }) {
   return (
@@ -31,10 +35,8 @@ function Tile({ label, value, sub }) {
   )
 }
 
-const rate = t => t.total ? `${Math.round(t.correct / t.total * 100)}%` : '—'
-const pts = v => v == null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(1)}`
-const ptsColor = v => v == null ? 'var(--text3)' : v > 0 ? 'var(--accent)' : v < 0 ? 'var(--red)' : 'var(--text2)'
-const frac = t => t.total ? `${t.correct}/${t.total}` : 'no data'
+const usdColor = v => v == null ? 'var(--text3)' : v > 0 ? 'var(--accent)' : v < 0 ? 'var(--red)' : 'var(--text2)'
+const small = { color: 'var(--text3)', fontSize: 11 }
 
 // ── Sales of the stance week (ruling 2026-10-22) ──
 // Amsul GR deals (the benchmark is compacted CFR) dated inside the market
@@ -55,6 +57,19 @@ function weekSales(sales, weekThu) {
   return { avg, vol, deals: rows.length }
 }
 const fmtKt = v => v >= 1000 ? `${(v / 1000).toFixed(1)}kt` : `${Math.round(v)}t`
+
+// Tonnes sold by what the stance said that week, against the mid 2 weeks later
+function followStance(rows, sales) {
+  const out = {}
+  rows.forEach(r => {
+    const ws = weekSales(sales, r.week)
+    if (!ws || r.soldRef == null) return
+    const o = (out[r.bias] = out[r.bias] || { vol: 0, usd: 0 })
+    o.vol += ws.vol
+    o.usd += (ws.avg - r.soldRef) * ws.vol
+  })
+  return out
+}
 
 export default function TrackRecord({ scope, sales = [], salesLabel = '' }) {
   const [record, setRecord] = useState(null)
@@ -93,74 +108,64 @@ export default function TrackRecord({ scope, sales = [], salesLabel = '' }) {
       {!loading && record && (
         <>
           {(() => {
-            const n = s.baseline ? s.baseline.n : 0
-            const rules = s.points ? [
-              { name: 'always LONG', v: s.points.alwaysLong },
-              { name: 'always SHORT', v: -s.points.alwaysLong },
-              ...(s.naive && s.naive.n === n ? [{ name: 'follow last week', v: s.naive.points }] : []),
-            ] : []
-            const best = rules.length ? rules.reduce((x, y) => (y.v > x.v ? y : x)) : null
-            const ahead = best && s.points.total > best.v
+            const { score, regime } = s
+            const latest = record.rows[0]
             const cur = record.current
-            const judged = n >= 10
+            const sold = followStance(record.rows, sales)
+            const soldLines = [
+              ['SHORT', 'with the stance (SHORT weeks)'],
+              ['LONG', 'against it (LONG weeks)'],
+              ['NEUTRAL', 'in NEUTRAL weeks'],
+            ].filter(([b]) => sold[b])
             return (
               <>
                 <div style={{
                   background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 12,
-                  padding: '14px 18px', margin: '0 0 14px', fontSize: 15, lineHeight: 1.6, maxWidth: 900,
+                  padding: '14px 18px', fontSize: 15, lineHeight: 1.6, maxWidth: 900,
                 }}>
-                  {best ? <>
-                    Stance <b style={{ color: ptsColor(s.points.total) }}>{pts(s.points.total)}</b> against <b>{pts(best.v)}</b> for the best simple rule ({best.name}).{' '}
-                    <b style={{ color: !judged ? 'var(--text3)' : ahead ? 'var(--accent)' : 'var(--red)' }}>
-                      {!judged ? `Too few weeks to judge yet (${n}).` : ahead ? 'The stance is ahead.' : 'The stance is behind. No edge yet.'}
-                    </b>
-                  </> : 'No graded weeks yet.'}
-                  {cur && <>
-                    {' '}This week:{' '}
-                    {cur.range
-                      ? <b style={{ color: '#d4a72c' }}>RANGE, low conviction. Don&apos;t lean on it.</b>
-                      : <b style={{ color: 'var(--accent)' }}>TREND, follow it.</b>}
+                  <b>{verdictText(score)}</b>
+                  {latest && <>
+                    <br />Latest stance, taken {fmtTaken(latest.takenAt)}:{' '}
+                    <b style={{ color: BIAS_COLOR[latest.bias] }}>{BIAS_LABEL[latest.bias] || latest.bias}</b> ({BIAS_MEANING[latest.bias]}).
+                    {cur && <> Price moved {cur.priorMovePct >= 0 ? '+' : '−'}{Math.abs(cur.priorMovePct).toFixed(1)}% in the 2 weeks to {fmtDay(cur.week)}: {cur.range ? 'sideways market' : 'trending market'}.</>}
                   </>}
                 </div>
 
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  <Tile label="Stance" value={<span style={{ color: ptsColor(s.points?.total) }}>{pts(s.points?.total)}</span>}
-                    sub={s.points ? `${n} calls · ${s.points.wins} won avg ${pts(s.points.avgWin)} · ${s.points.losses} lost avg ${pts(s.points.avgLoss)}` : 'no scored weeks'} />
-                  <Tile label="Best simple rule" value={best ? <span style={{ color: ptsColor(best.v) }}>{pts(best.v)}</span> : '—'}
-                    sub={best ? `${best.name} · ${rules.filter(r => r !== best).map(r => `${r.name} ${pts(r.v)}`).join(' · ')}` : 'no scored weeks'} />
-                  <Tile label="Trend vs range weeks"
-                    value={<><span style={{ color: ptsColor(s.regime.trend.total ? s.regime.trend.points : null) }}>{s.regime.trend.total ? pts(s.regime.trend.points) : '—'}</span>
-                      <span style={{ color: 'var(--text3)' }}> / </span>
-                      <span style={{ color: ptsColor(s.regime.range.total ? s.regime.range.points : null) }}>{s.regime.range.total ? pts(s.regime.range.points) : '—'}</span></>}
-                    sub={`${s.regime.trend.total} trend weeks / ${s.regime.range.total} range weeks`} />
+                  <Tile label="Stance, average per call"
+                    value={<span style={{ color: usdColor(score?.avg) }}>{fmtUsd(score?.avg)} $/t</span>}
+                    sub={score ? `${score.n} calls · ${score.wins} gained, avg ${fmtUsd(score.avgWin)} · ${score.losses} lost, avg ${fmtUsd(score.avgLoss)}` : 'no graded calls'} />
+                  <Tile label="Best simple rule, same weeks"
+                    value={<span style={{ color: usdColor(score?.best.avg) }}>{fmtUsd(score?.best.avg)} $/t</span>}
+                    sub={score ? score.rules.map(r => `${r.name} ${fmtUsd(r.avg)}`).join(' · ') : 'no graded calls'} />
+                  <Tile label={`Did we follow it?${salesLabel ? ` · ${salesLabel}` : ''}`}
+                    value={soldLines.length ? <div style={{ fontSize: 13, fontFamily: "'DM Mono', monospace", fontWeight: 400, lineHeight: 1.7 }}>
+                      {soldLines.map(([b, text]) => (
+                        <div key={b}><b>{fmtKt(sold[b].vol)}</b> {text}: <b style={{ color: usdColor(sold[b].usd) }}>{fmtUsd(sold[b].usd / sold[b].vol)} $/t</b></div>
+                      ))}
+                    </div> : '—'}
+                    sub={soldLines.length ? 'our Amsul GR price minus the market 2 weeks later' : 'no Amsul GR sales to compare'} />
                 </div>
 
-                <details style={{ margin: '14px 0 4px' }}>
+                <details>
                   <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text3)', fontFamily: "'DM Mono', monospace" }}>How this is calculated</summary>
-                  <div style={{ marginTop: 10 }}>
-          <p style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text2)', margin: '0 0 12px', maxWidth: 900 }}>Points = the 2-week move in the direction of the call (LONG and the mid rises 9% = +9; SHORT and it rises 3.8% = −3.8; NEUTRAL = 0). Range week = the mid moved less than {RANGE_PCT}% over the 2 weeks before the stance, so the stance is low conviction ("no call"). Follow last week = LONG if the mid rose the week before, SHORT if it fell. Every stance, graded against what the market actually did (same-week composite CFR mid — Argus/Fertecon/Agrinvest as available, following 2 weeks, ±1.5% threshold; hover a mid to see which sources formed it). Avg sold = volume-weighted Amsul GR done price in the stance week; Sold vs mkt +2wks = that price minus the mid two weeks later, USD/t — positive means the desk sold above where the market went.</p>
-                    <p style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text2)', margin: '0 0 12px', maxWidth: 900 }}>
-                      Calls are weekly and each is judged over 2 weeks, so neighbouring calls overlap; read totals as a score, not as money banked.
-                      {cur && <> Latest week ({fmtDate(cur.week)}): the mid moved {pts(cur.priorMovePct)}% over the last 2 weeks; under {RANGE_PCT}% is range.</>}
-                      {s.regime.range.total > 0 && <> In range weeks the market stayed inside ±1.5% {s.regime.range.stayedInBand} of {s.regime.range.total} times.</>}
-                    </p>
-                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                      <Tile label="Overall hit rate" value={rate(s.overall)} sub={`${frac(s.overall)} scored · ${s.pending} pending${s.coinFlips ? ` · ${s.coinFlips} coin flip${s.coinFlips === 1 ? '' : 's'}` : ''}`} />
-                      <Tile label="Always LONG hit rate" value={s.baseline ? `${s.baseline.alwaysLong}%` : '—'} sub={s.baseline ? `always SHORT ${s.baseline.alwaysShort}%` : 'no scored weeks'} />
-                      <Tile label="Follow last week hit rate" value={s.naive ? `${Math.round(s.naive.correct / s.naive.n * 100)}%` : '—'} sub={s.naive ? `${s.naive.correct}/${s.naive.n}` : 'not enough history'} />
-                      <Tile label="Trend / range hit rate" value={`${rate(s.regime.trend)} / ${rate(s.regime.range)}`} sub={`${frac(s.regime.trend)} · ${frac(s.regime.range)}`} />
-                      <Tile label="LONG calls" value={rate(s.byBias.LONG)} sub={frac(s.byBias.LONG)} />
-                      <Tile label="SHORT calls" value={rate(s.byBias.SHORT)} sub={frac(s.byBias.SHORT)} />
-                      <Tile label="NEUTRAL calls" value={rate(s.byBias.NEUTRAL)} sub={frac(s.byBias.NEUTRAL)} />
-                    </div>
-                  </div>
+                  <ul style={{ fontSize: 12, lineHeight: 1.7, color: 'var(--text2)', margin: '10px 0 0', paddingLeft: 18, maxWidth: 900 }}>
+                    <li>Only the first stance of each week counts.</li>
+                    <li>Start price: the last one known when the stance was taken (average of Argus, Fertecon and Agrinvest, CFR Brazil). End price: exactly 2 weeks later. If that week has no price, the call is not counted.</li>
+                    <li>LONG gains when the price rises, SHORT gains when it falls, NEUTRAL counts as 0.</li>
+                    <li>Follow last week: LONG if the last known price was up on the week before, SHORT if it was down.</li>
+                    <li>Calls are weekly but judged over 2 weeks, so neighbours overlap: {score ? score.n : 0} calls are worth about {score ? score.separate : 0} separate ones. The verdict waits for {MIN_SEPARATE_CALLS}. Read the averages as a score, not as money banked.</li>
+                    <li>Trending or sideways: sideways means the price moved less than {RANGE_PCT}% in the 2 weeks before. The stance averaged {fmtUsd(regime.trend.avg)} $/t in {regime.trend.total} trending weeks and {fmtUsd(regime.range.avg)} $/t in {regime.range.total} sideways weeks.</li>
+                    <li>We sold: volume-weighted Amsul GR price of deals dated Monday to Sunday of the stance week. The last column is that price minus the market price 2 weeks after that week; positive means we sold above where the market went.</li>
+                    {s.noPrice > 0 && <li>{s.noPrice} call{s.noPrice === 1 ? '' : 's'} not counted: no price was published.</li>}
+                  </ul>
                 </details>
               </>
             )
           })()}
 
           <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>◧ Stance History</h2>
+            <h2 className={styles.sectionTitle}>◧ Every call, newest first</h2>
             {record.rows.length === 0 ? (
               <p className={styles.none}>No stances logged yet — generate a weekly analysis to start the record.</p>
             ) : (
@@ -168,46 +173,36 @@ export default function TrackRecord({ scope, sales = [], salesLabel = '' }) {
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th className={styles.th}>Week</th>
+                      <th className={styles.th}>Stance taken</th>
                       <th className={styles.th}>Call</th>
-                      <th className={styles.th}>Mid then</th>
-                      <th className={styles.th}>Mid +2wks</th>
-                      <th className={styles.th}>Move</th>
-                      <th className={styles.th}>Result</th>
-                      <th className={styles.th}>Points</th>
-                      <th className={styles.th}>Running total</th>
-                      <th className={styles.th}>Market</th>
-                      <th className={styles.th}>Follow last week</th>
-                      <th className={styles.th}>Avg sold (Amsul GR){salesLabel ? ` · ${salesLabel}` : ''}</th>
-                      <th className={styles.th}>Sold vs mkt +2wks{salesLabel ? ` · ${salesLabel}` : ''}</th>
+                      <th className={styles.th}>Price then</th>
+                      <th className={styles.th}>Price 2 weeks later</th>
+                      <th className={styles.th}>Call gained / lost, $/t</th>
+                      <th className={styles.th}>We sold that week{salesLabel ? ` · ${salesLabel}` : ''}</th>
+                      <th className={styles.th}>Our price vs market 2 weeks later, $/t</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {record.rows.map((r, i) => {
+                    {record.rows.map(r => {
                       const ws = weekSales(sales, r.week)
-                      const perf = ws && r.priceAfter != null ? ws.avg - r.priceAfter : null
+                      const perf = ws && r.soldRef != null ? ws.avg - r.soldRef : null
+                      const price = (v, week, src) => v != null
+                        ? <span title={src}>{v.toFixed(0)} <span style={small}>{fmtDay(week)}</span></span>
+                        : <span style={small}>{r.result === 'no_price' ? 'no price' : 'due'} {fmtDay(week)}</span>
                       return (
-                      <tr key={i} className={styles.tr}>
-                        <td className={styles.td}>{fmtDate(r.week)}</td>
+                      <tr key={r.week} className={styles.tr}>
+                        <td className={styles.td} title={r.runs > 1 ? `first of ${r.runs} stances run for that week` : ''}>{fmtTaken(r.takenAt)}</td>
                         <td className={styles.td} style={{ color: BIAS_COLOR[r.bias] || 'var(--text)', fontWeight: 700 }}>{BIAS_LABEL[r.bias] || r.bias}</td>
-                        <td className={styles.td} title={r.srcThen || ''}>{r.priceThen != null ? r.priceThen.toFixed(0) : '—'}</td>
-                        <td className={styles.td} title={r.srcAfter || ''}>{r.priceAfter != null ? r.priceAfter.toFixed(0) : '—'}</td>
-                        <td className={styles.td}>{r.changePct != null ? `${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(1)}%` : '—'}</td>
-                        <td className={styles.td} style={{ color: RESULT_COLOR[r.result] }}>{RESULT_ICON[r.result]} {RESULT_LABEL[r.result] || r.result}</td>
-                        <td className={styles.td} style={{ fontWeight: 700, color: ptsColor(r.points) }}>{pts(r.points)}</td>
-                        <td className={styles.td} style={{ color: ptsColor(r.runningPoints) }}>{pts(r.runningPoints)}</td>
-                        <td className={styles.td} title={r.priorMovePct != null ? `mid moved ${pts(r.priorMovePct)}% over the 2 weeks before the stance` : 'not enough price history'}
-                          style={{ color: r.range ? '#d4a72c' : r.range === false ? 'var(--text2)' : 'var(--text3)' }}>
-                          {r.range ? 'Range · no call' : r.range === false ? 'Trend' : '—'}
+                        <td className={styles.td}>{price(r.priceThen, r.startWeek, r.srcThen)}</td>
+                        <td className={styles.td}>{price(r.priceAfter, r.endWeek, r.srcAfter)}</td>
+                        <td className={styles.td} style={{ fontWeight: 700, color: usdColor(r.usd) }}>
+                          {r.usd != null ? fmtUsd(r.usd) : <span style={{ ...small, fontWeight: 400 }}>{r.result === 'no_price' || r.result === 'coin_flip' ? 'not counted' : 'waiting'}</span>}
                         </td>
-                        <td className={styles.td} title={r.naiveResult ? `${r.naiveResult}` : ''}>
-                          {r.naiveBias ? <><span style={{ color: BIAS_COLOR[r.naiveBias] }}>{r.naiveBias}</span>{r.naivePoints != null && <span style={{ color: ptsColor(r.naivePoints) }}> {pts(r.naivePoints)}</span>}</> : '—'}
+                        <td className={styles.td} title={ws ? `${ws.deals} deal${ws.deals === 1 ? '' : 's'}` : ''}>
+                          {ws ? <>{fmtKt(ws.vol)} at {ws.avg.toFixed(1)}</> : '—'}
                         </td>
-                        <td className={styles.td} title={ws ? `${ws.deals} deal${ws.deals === 1 ? '' : 's'}, ${Math.round(ws.vol).toLocaleString('en-US')} t` : 'no Amsul GR sales that week'}>
-                          {ws ? <>{ws.avg.toFixed(1)} <span style={{ color: 'var(--text3)', fontSize: 11 }}>· {fmtKt(ws.vol)}</span></> : '—'}
-                        </td>
-                        <td className={styles.td} style={{ fontWeight: 700, color: perf == null ? 'var(--text3)' : perf >= 0 ? 'var(--accent)' : 'var(--red)' }} title={perf != null ? `avg done ${ws.avg.toFixed(1)} vs mid +2wks ${r.priceAfter.toFixed(1)}` : ws ? 'mid +2wks not published yet' : ''}>
-                          {perf != null ? `${perf >= 0 ? '+' : ''}${perf.toFixed(1)}` : ws ? '⏳' : '—'}
+                        <td className={styles.td} style={{ fontWeight: 700, color: usdColor(perf) }}>
+                          {perf != null ? fmtUsd(perf) : ws ? <span style={{ ...small, fontWeight: 400 }}>waiting</span> : '—'}
                         </td>
                       </tr>
                       )

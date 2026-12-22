@@ -3,6 +3,7 @@ import { generateWeeklyReport } from '../../report.js'
 import { loadLatestAnalysisSnapshot } from '../../cloudAnalysis.js'
 import { weeklyReadiness } from '../../marketSignals.js'
 import { evaluateTriggers } from '../../triggerWatch.js'
+import { fmtUsd, verdictText } from '../../learningLoop.js'
 import { runWeeklyAnalysis, getCachedAnalysis, currentWeekInfo, analysisWeekInfo, weekLabel } from '../../aiAnalysis.js'
 import { PRODUCTS, buildDemandSummary } from '../../data.js'
 import { canonicalDemands } from '../../demands.js'
@@ -517,10 +518,9 @@ export default function Overview({ calls, sales, allCalls, allSales, role, scope
                     ◆ Stance for the week of {analysis.stanceWeekLabel || '—'} · taken {new Date(analysis.stanceLockedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} on the full prior-week data set · regenerations update signals & analysis only
                   </p>
                 )}
-                {analysis.trackRecord && analysis.trackRecord.overall.total > 0 && (
+                {analysis.trackRecord?.score && (
                   <p style={{ color: 'var(--text3)', fontSize: 12, marginTop: 4, fontFamily: "'DM Mono', monospace" }}>
-                    Track record: {analysis.trackRecord.overall.correct}/{analysis.trackRecord.overall.total} correct
-                    {analysis.trackRecord.pending > 0 ? ` · ${analysis.trackRecord.pending} pending` : ''} — full history in the Track Record view
+                    Track record: {fmtUsd(analysis.trackRecord.score.avg)} $/t per call vs {fmtUsd(analysis.trackRecord.score.best.avg)} for {analysis.trackRecord.score.best.name} · {verdictText(analysis.trackRecord.score)} Full history in the Track Record view
                   </p>
                 )}
               </div>

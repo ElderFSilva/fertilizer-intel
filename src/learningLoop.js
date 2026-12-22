@@ -7,23 +7,22 @@
 //    AI prompt, so the stance is disciplined by the record, not by feeling).
 // 3) buildLessonsText: desk-taught lessons, injected into every analysis.
 //
-// Scoring rule (documented, fixed): over the following 2 weeks,
-//   LONG    correct if the mid moved >= +1.5%
-//   SHORT   correct if the mid moved <= -1.5%
-//   NEUTRAL correct if the mid stayed within +/-1.5%
-// Stances younger than 2 weeks are PENDING.
-//
-// Three measures on top of right/wrong (agreed with the desk 2026-12-14):
-//  - POINTS: the 2-week move in the direction of the call. LONG and the mid
-//    rises 9% = +9; SHORT and it rises 3.8% = -3.8; NEUTRAL = 0 (no position).
-//    Shown as a running total in week order.
-//  - RANGE ("no call"): a fixed price rule, never the AI. A week is RANGE when
-//    the composite mid moved less than RANGE_PCT over the 2 weeks BEFORE the
-//    stance (only data known at the time). In range weeks the stance is low
-//    conviction; the record shows how the stance did in trend vs range weeks.
-//  - NAIVE BASELINE ("follow last week"): LONG if the mid rose over the week
-//    before the stance, SHORT if it fell. Graded with the same rules and the
-//    same points, on the same weeks, so the stance must beat it to show edge.
+// Scoring rules (documented, fixed; revised with the desk 2026-12-22):
+//  - ONE STANCE PER WEEK: the FIRST one logged for the week, the same one the
+//    app pins. Re-runs are never graded.
+//  - START PRICE: the last composite mid known when the stance was taken. A
+//    stance taken Monday to Thursday starts from the previous week's price; from
+//    Friday on, that week's price is out. Never a price published later.
+//  - END PRICE: the composite mid exactly 2 weeks after the start price. If that
+//    week was never published (holidays) the call is NO PRICE and is not counted.
+//  - RIGHT/WRONG: LONG needs >= +1.5%, SHORT <= -1.5%, NEUTRAL within +/-1.5%.
+//  - $/T: the 2-week move in the direction of the call. LONG and the mid rises
+//    from 250 to 260 = +10; SHORT on the same move = -10; NEUTRAL = 0.
+//  - RANGE: a fixed price rule, never the AI. The mid moved less than RANGE_PCT
+//    over the 2 weeks before the start price.
+//  - SIMPLE RULES on the same weeks, start and end prices: always LONG, always
+//    SHORT, and "follow last week" (LONG if the last known mid was up on the
+//    week before, SHORT if down). The stance must beat the best of them.
 
 import { supabase } from './supabaseClient.js'
 import { loadMarketRows } from './cloudMarketData.js'
@@ -34,6 +33,9 @@ const HORIZON_DAYS = 14
 export const RANGE_PCT = 2.0          // < 2% move over the prior 2 weeks = range week
 const RANGE_LOOKBACK_DAYS = 14
 const MOMENTUM_LOOKBACK_DAYS = 7
+// Calls are weekly but judged over 2 weeks, so two neighbours share half their
+// window: N calls are worth about N/2 separate ones. No verdict before this many.
+export const MIN_SEPARATE_CALLS = 30
 
 function addDays(dateStr, n) {
   const d = new Date(ymd(dateStr) + 'T00:00:00')
@@ -87,12 +89,23 @@ function benchSeries(pubs) {
     .sort((a, b) => a.date.localeCompare(b.date))
 }
 
-// Latest assessment on/before a date; earliest assessment on/after a date
-const midAt = (series, d) => { const c = series.filter(x => x.date <= d); return c.length ? c[c.length - 1] : null }
-const midFrom = (series, d) => series.find(x => x.date >= d) || null
+// The composite of exactly that week, or null when nothing was published
+const midOf = (series, week) => series.find(x => x.date === week) || null
+
+// The week whose price was the last one known when a stance was taken: prices
+// come out Thursday/Friday, so before Friday it is the previous week. Read in
+// Brazil time, so the grade is the same whatever time zone the viewer is in.
+function lastKnownWeek(generatedAt, stanceWeek) {
+  const t = new Date(generatedAt)
+  if (!generatedAt || isNaN(t.getTime())) return addDays(stanceWeek, -7)
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(t)
+  const dow = new Date(day + 'T00:00:00').getDay()
+  const week = weekThuOf(day)
+  return dow >= 1 && dow <= 4 ? addDays(week, -7) : week
+}
 
 export async function loadPositioningLog(scope) {
-  let q = supabase.from('positioning_log').select('*').order('generated_at', { ascending: false }).limit(200)
+  let q = supabase.from('positioning_log').select('*').order('generated_at', { ascending: false }).limit(1000)
   if (scope) q = q.eq('scope', scope)
   const { data, error } = await q
   if (error) throw error
@@ -107,128 +120,139 @@ function grade(bias, changePct) {
   if (bias === 'SHORT') return changePct <= -THRESHOLD_PCT ? 'correct' : 'wrong'
   return Math.abs(changePct) < THRESHOLD_PCT ? 'correct' : 'wrong'
 }
-// Points = the move in the direction of the call; NEUTRAL holds no position
-const pointsFor = (bias, changePct) => bias === 'LONG' ? changePct : bias === 'SHORT' ? -changePct : 0
+// $/t gained by the call: the move in its direction; NEUTRAL holds no position
+const usdFor = (bias, move) => bias === 'LONG' ? move : bias === 'SHORT' ? -move : 0
 
-// Range flag from prices known on the stance date: the move from the mid
-// 2 weeks earlier to the mid on the stance week. null = not enough history.
+// Range flag: the move over the 2 weeks up to `week`. null = not enough history.
 export function rangeCheck(series, week) {
-  const now = midAt(series, week)
-  const before = midAt(series, addDays(week, -RANGE_LOOKBACK_DAYS))
-  if (!now || !before || before.date >= now.date) return null
+  const now = midOf(series, week)
+  const before = midOf(series, addDays(week, -RANGE_LOOKBACK_DAYS))
+  if (!now || !before) return null
   const priorMovePct = pct(before.mid, now.mid)
   return { priorMovePct, range: Math.abs(priorMovePct) < RANGE_PCT }
 }
 
-// "Follow last week": the direction of the mid over the week before the stance
+// "Follow last week": the direction of the mid over the week up to `week`
 function momentumBias(series, week) {
-  const now = midAt(series, week)
-  const before = midAt(series, addDays(week, -MOMENTUM_LOOKBACK_DAYS))
-  if (!now || !before || before.date >= now.date) return null
+  const now = midOf(series, week)
+  const before = midOf(series, addDays(week, -MOMENTUM_LOOKBACK_DAYS))
+  if (!now || !before) return null
   const m = now.mid - before.mid
   return m > 0 ? 'LONG' : m < 0 ? 'SHORT' : 'NEUTRAL'
 }
 
 export function scoreStances(log, pubs) {
   const series = benchSeries(pubs)
-  // One stance per week per scope: keep the latest generated for each week.
-  // Weeks are snapped to their Thursday, so a stance logged with a non-Thursday
-  // week_thursday (the Nov 18/25 2026 date bug) is graded on its real week.
-  const seen = new Set()
-  const rows = []
+  const lastWeek = series.length ? series[series.length - 1].date : ''
+  // First stance of each week per scope. Weeks are snapped to their Thursday.
+  const byWeek = {}
   for (const r of log) {
     const week = weekThuOf(r.week_thursday ? ymd(r.week_thursday) : ymd(r.generated_at))
     if (!week) continue
-    const key = `${r.scope}|${week}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    const start = midAt(series, week)
-    const end = midFrom(series, addDays(week, HORIZON_DAYS))
+    const w = (byWeek[`${r.scope}|${week}`] = byWeek[`${r.scope}|${week}`] || { week, runs: 0, first: null })
+    w.runs++
+    if (!w.first || new Date(r.generated_at) < new Date(w.first.generated_at)) w.first = r
+  }
+  const rows = Object.values(byWeek).map(({ week, runs, first: r }) => {
+    const startWeek = lastKnownWeek(r.generated_at, week)
+    const endWeek = addDays(startWeek, HORIZON_DAYS)
+    const start = midOf(series, startWeek)
+    const end = midOf(series, endWeek)
+    const rc = rangeCheck(series, startWeek)
+    const naiveBias = momentumBias(series, startWeek)
+    const sold = midOf(series, addDays(week, HORIZON_DAYS))
     let result = 'pending'
-    let changePct = null
-    let points = null
-    const rc = rangeCheck(series, week)
-    const naiveBias = momentumBias(series, week)
-    let naiveResult = null, naivePoints = null
-    if (start && end && end.date > start.date) {
+    let changePct = null, move = null, usd = null, naiveUsd = null
+    if (start && end) {
       changePct = pct(start.mid, end.mid)
+      move = end.mid - start.mid
       if (r.bias === 'COIN_FLIP') result = 'coin_flip'   // logged, never graded (ruling 2026-10-23)
-      else { result = grade(r.bias, changePct); points = pointsFor(r.bias, changePct) }
-      if (naiveBias) { naiveResult = grade(naiveBias, changePct); naivePoints = pointsFor(naiveBias, changePct) }
+      else { result = grade(r.bias, changePct); usd = usdFor(r.bias, move) }
+      if (naiveBias) naiveUsd = usdFor(naiveBias, move)
+    } else if (lastWeek > endWeek || (!start && lastWeek > startWeek)) {
+      result = 'no_price'   // a later week is out, so the missing one never will be
     }
-    rows.push({
-      week, bias: r.bias,
+    return {
+      week, bias: r.bias, takenAt: r.generated_at, runs,
+      startWeek, endWeek,
       priceThen: start ? start.mid : null,
       priceAfter: end ? end.mid : null,
       srcThen: start ? start.sources : null,
       srcAfter: end ? end.sources : null,
-      changePct, result, points,
+      changePct, move, result, usd,
       range: rc ? rc.range : null,
       priorMovePct: rc ? rc.priorMovePct : null,
-      naiveBias, naiveResult, naivePoints,
+      naiveBias, naiveUsd,
+      // Reference for the desk's own sales: the mid 2 weeks after the stance week
+      soldRef: sold ? sold.mid : null,
       rationale: r.rationale, trigger: r.trigger_condition,
-    })
-  }
-  // Running points total in week order (oldest first); rows stay newest first
-  let run = 0
-  ;[...rows].sort((a, b) => a.week.localeCompare(b.week)).forEach(r => {
-    if (r.points != null) run += r.points
-    r.runningPoints = r.points != null ? run : null
-  })
+    }
+  }).sort((a, b) => b.week.localeCompare(a.week))
   return rows
 }
 
+const isGraded = r => r.result === 'correct' || r.result === 'wrong'
+
 function tally(rows, pred) {
-  const set = rows.filter(r => r.result !== 'pending' && pred(r))
+  const set = rows.filter(r => isGraded(r) && pred(r))
   const correct = set.filter(r => r.result === 'correct').length
-  return { correct, total: set.length }
+  const usd = set.reduce((a, r) => a + r.usd, 0)
+  return { correct, total: set.length, usd, avg: set.length ? usd / set.length : null }
 }
 
 export function summarize(rows) {
-  const graded = rows.filter(r => r.bias !== 'COIN_FLIP')
-  const overall = tally(graded, () => true)
-  const pending = graded.filter(r => r.result === 'pending').length
-  const coinFlips = rows.filter(r => r.bias === 'COIN_FLIP').length
+  const overall = tally(rows, () => true)
+  const count = res => rows.filter(r => r.result === res).length
   const byBias = {}
-  ;['LONG', 'SHORT', 'NEUTRAL'].forEach(b => { byBias[b] = tally(graded, r => r.bias === b) })
-  // Baselines on the SAME scored weeks: what always-LONG / always-SHORT would have scored
-  const scored = graded.filter(r => r.result === 'correct' || r.result === 'wrong')
+  ;['LONG', 'SHORT', 'NEUTRAL'].forEach(b => { byBias[b] = tally(rows, r => r.bias === b) })
+  const scored = rows.filter(isGraded)
   const n = scored.length
-  const baseline = n ? {
-    n,
-    alwaysLong: Math.round(scored.filter(r => r.changePct >= THRESHOLD_PCT).length / n * 100),
-    alwaysShort: Math.round(scored.filter(r => r.changePct <= -THRESHOLD_PCT).length / n * 100),
-  } : null
-  // Points, trend vs range weeks, and the naive baseline on the SAME weeks
   const sum = (arr, f) => arr.reduce((a, r) => a + f(r), 0)
-  const wins = scored.filter(r => r.points > 0), losses = scored.filter(r => r.points < 0)
-  const points = n ? {
-    total: sum(scored, r => r.points),
-    avgWin: wins.length ? sum(wins, r => r.points) / wins.length : null,
-    avgLoss: losses.length ? sum(losses, r => r.points) / losses.length : null,
-    wins: wins.length, losses: losses.length,
-    alwaysLong: sum(scored, r => r.changePct),
-  } : null
-  const trendRows = scored.filter(r => r.range === false)
-  const rangeRows = scored.filter(r => r.range === true)
-  const regime = {
-    trend: { ...tally(trendRows, () => true), points: sum(trendRows, r => r.points) },
-    range: {
-      ...tally(rangeRows, () => true), points: sum(rangeRows, r => r.points),
-      stayedInBand: rangeRows.filter(r => Math.abs(r.changePct) < THRESHOLD_PCT).length,
-    },
-    unknown: scored.filter(r => r.range == null).length,
+  // The stance and the simple rules on the SAME weeks. Average $/t per call.
+  let score = null
+  if (n) {
+    const long = sum(scored, r => r.move)
+    const rule = (name, usd) => ({ name, usd, avg: usd / n })
+    // "Follow last week" holds nothing in a week without a price the week before
+    const rules = [
+      rule('always LONG', long),
+      rule('always SHORT', -long),
+      rule('follow last week', sum(scored, r => r.naiveUsd || 0)),
+    ].sort((a, b) => b.usd - a.usd)
+    const wins = scored.filter(r => r.usd > 0), losses = scored.filter(r => r.usd < 0)
+    const separate = Math.ceil(n / 2)
+    score = {
+      n, separate, usd: overall.usd, avg: overall.avg, rules, best: rules[0],
+      ahead: overall.usd > rules[0].usd,
+      proven: separate >= MIN_SEPARATE_CALLS,
+      wins: wins.length, losses: losses.length,
+      avgWin: wins.length ? sum(wins, r => r.usd) / wins.length : null,
+      avgLoss: losses.length ? sum(losses, r => r.usd) / losses.length : null,
+    }
   }
-  const naiveRows = scored.filter(r => r.naiveResult)
-  const stanceSame = naiveRows  // stance scored on exactly the weeks the baseline exists
-  const naive = naiveRows.length ? {
-    n: naiveRows.length,
-    correct: naiveRows.filter(r => r.naiveResult === 'correct').length,
-    points: sum(naiveRows, r => r.naivePoints),
-    stanceCorrect: stanceSame.filter(r => r.result === 'correct').length,
-    stancePoints: sum(stanceSame, r => r.points),
-  } : null
-  return { overall, pending, coinFlips, byBias, baseline, points, regime, naive }
+  return {
+    overall, byBias, score,
+    pending: rows.filter(r => r.result === 'pending' && r.bias !== 'COIN_FLIP').length,
+    noPrice: count('no_price'),
+    coinFlips: rows.filter(r => r.bias === 'COIN_FLIP').length,
+    regime: {
+      trend: tally(rows, r => r.range === false),
+      range: tally(rows, r => r.range === true),
+    },
+  }
+}
+
+// The verdict in words: one wording for the tab, the Overview and the AI
+export function verdictText(score) {
+  if (!score) return 'No graded calls yet.'
+  const side = score.ahead ? 'Ahead' : 'Behind'
+  return score.proven ? `${side} of the best simple rule.`
+    : `${side}, not proven: about ${score.separate} separate calls so far, ${MIN_SEPARATE_CALLS} needed.`
+}
+export const fmtUsd = v => {
+  if (v == null) return '—'
+  const n = Math.abs(v).toFixed(1)
+  return n === '0.0' ? n : `${v < 0 ? '−' : '+'}${n}`
 }
 
 // This week's range flag, from the latest published mids (for the UI)
@@ -251,23 +275,25 @@ export async function buildTrackRecord(scope) {
 }
 
 
-// Compact text for the AI prompt
+// Compact text for the AI prompt: the same score the Track Record tab shows
 export function trackRecordText(record) {
   if (!record || !record.rows.length) return 'No stance history yet - this is an early call; the record is thin.'
   const { summary, rows } = record
-  const o = summary.overall
+  const { score } = summary
+  if (!score) return `No graded stances yet, ${summary.pending} pending.`
+  const usd = v => `${fmtUsd(v)} $/t`
   const parts = [
-    `Scored stances: ${o.correct} of ${o.total} correct (${o.total ? Math.round(o.correct / o.total * 100) + '%' : 'n/a'}), ${summary.pending} pending. Scoring rule: same-week COMPOSITE CFR mid (argus/fertecon/agrinvest as available) move over the following 2 weeks, +/-${THRESHOLD_PCT}% threshold.`,
+    `Score: ${usd(score.avg)} per call over ${score.n} graded stances (${summary.pending} pending). Scoring rule: the composite CFR mid (argus/fertecon/agrinvest as available) 2 weeks after the last price known when the stance was taken, in the direction of the call; NEUTRAL = 0.`,
+    `Simple rules on the same weeks: ${score.rules.map(r => `${r.name} ${usd(r.avg)}`).join(', ')}.`,
+    `Verdict: ${verdictText(score)}`,
   ]
-  if (summary.baseline) parts.push(`Baselines on the same ${summary.baseline.n} weeks: always-LONG would have scored ${summary.baseline.alwaysLong}%, always-SHORT ${summary.baseline.alwaysShort}%. A hit rate below the better baseline is no edge.`)
   if (summary.coinFlips) parts.push(`Coin flips (no call, not graded): ${summary.coinFlips}.`)
   const biasBits = Object.entries(summary.byBias).filter(([, v]) => v.total > 0)
-    .map(([b, v]) => `${b} ${v.correct}/${v.total}`)
+    .map(([b, v]) => `${b} ${usd(v.avg)} per call (${v.total} calls)`)
   if (biasBits.length) parts.push(`By bias: ${biasBits.join(', ')}.`)
-  const recent = rows.filter(r => r.result === 'correct' || r.result === 'wrong').slice(0, 4)
-    .map(r => `${r.week}: ${r.bias} -> market ${r.changePct >= 0 ? '+' : ''}${r.changePct.toFixed(1)}% -> ${r.result.toUpperCase()}`)
-  if (recent.length) parts.push(`Most recent scored: ${recent.join('; ')}.`)
-  if (o.total < 6) parts.push(`[only ${o.total} scored stances - the record itself is weak evidence; do not over-adjust on it]`)
+  const recent = rows.filter(isGraded).slice(0, 4)
+    .map(r => `${r.week}: ${r.bias} -> market ${usd(r.move)} -> ${usd(r.usd)}`)
+  if (recent.length) parts.push(`Most recent graded: ${recent.join('; ')}.`)
   return parts.join('\n')
 }
 
