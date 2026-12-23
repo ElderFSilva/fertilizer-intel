@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js'
+import { supabase, authHeaders } from './supabaseClient.js'
 
 // ── Cloud data layer for the OPERATIONS environment ──
 // Ops (and admin) read every sale but never edit one. The only thing written
@@ -94,7 +94,7 @@ export async function opsLoadAll({ reader = false } = {}) {
   // Invoice tables: each read stands alone, so Operations still opens if the
   // invoice SQL has not been run yet (invoicesReady tells the screens).
   const safe = async q => { try { const { data, error } = await q; return error ? null : (data || []) } catch { return null } }
-  const [invoices, issues, presets, settingsRows, payments, demurrage, volumeHistory] = await Promise.all([
+  const [invoices, issues, presets, settingsRows, payments, demurrage, volumeHistory, tracking] = await Promise.all([
     safe(supabase.from('ops_invoices').select('*')),
     safe(supabase.from('ops_invoice_issues').select('*').order('created_at', { ascending: true })),
     safe(supabase.from('ops_invoice_presets').select('*').order('label', { ascending: true })),
@@ -103,6 +103,7 @@ export async function opsLoadAll({ reader = false } = {}) {
     safe(supabase.from('ops_demurrage').select('*').order('created_at', { ascending: true })),
     // Past vessels loaded from the desk's Cargo Breakdown workbooks (volume report only)
     safe(supabase.from('ops_volume_history').select('*')),
+    safe(supabase.from('ops_tracking').select('*')),
   ])
   const invoiceSettings = (settingsRows || []).find(r => r.key === 'invoice')?.value || {}
   return {
@@ -112,6 +113,7 @@ export async function opsLoadAll({ reader = false } = {}) {
     payments: payments || [], paymentsReady: payments !== null,
     demurrage: demurrage || [], demurrageReady: demurrage !== null,
     volumeHistory: volumeHistory || [],
+    tracking: tracking || [], trackingReady: tracking !== null,
   }
 }
 
@@ -139,6 +141,36 @@ export async function opsSaveDemurrage(id, patch) {
 export async function opsDeleteDemurrage(id) {
   const { error } = await supabase.from('ops_demurrage').delete().eq('id', id)
   if (error) throw error
+}
+
+// ── Document tracking (DHL) ──
+
+// row: { shipment_id, client_key, client, number }. Returns the new row's id.
+export async function opsAddTracking(row) {
+  const { data, error } = await supabase.from('ops_tracking').insert(row).select('id').single()
+  if (error) throw error
+  return data.id
+}
+
+// A new number wipes the old number's status (done by the database).
+export async function opsSetTrackingNumber(id, number) {
+  const { error } = await supabase.from('ops_tracking').update({ number }).eq('id', id)
+  if (error) throw error
+}
+
+export async function opsDeleteTracking(id) {
+  const { error } = await supabase.from('ops_tracking').delete().eq('id', id)
+  if (error) throw error
+}
+
+// Asks DHL about one number now. The answer is written to the database by the server.
+export async function opsCheckTracking(id) {
+  const r = await fetch('/api/track', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({ id }),
+  }).catch(() => { throw new Error('the server could not be reached.') })
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'the check did not run.')
 }
 
 // ── Payment tracking ──
@@ -302,6 +334,8 @@ export async function opsUnallocate(parcelId) {
 // Plain-words message for the errors ops will actually meet.
 export function opsErrorText(e, fallback) {
   const m = String(e?.message || '')
+  if (/ops_tracking_shipment_id_number_key/.test(m)) return 'That DHL number is already on this vessel.'
+  if (/ops_tracking/.test(m) && /does not exist|schema cache|could not find/i.test(m)) return 'Document tracking is not set up in the database yet (run ops-document-tracking.sql).'
   if (/shipment_parcels_shipment_id_parcel_no_key/.test(m)) return 'That reference is already used on this vessel.'
   if (/shipment_parcels_sale_id_key/.test(m)) return 'One of these sales is already allocated to a shipment. Reload and try again.'
   if (/ops_invoice_issues/.test(m) && /violates foreign key/.test(m)) return 'This sale has an issued invoice, so it stays on this vessel.'

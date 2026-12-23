@@ -17,6 +17,7 @@ const NAV_OPS = [
   { id: 'shipments', icon: '⚓', label: 'Shipments' },
   { id: 'unallocated', icon: '⇥', label: 'Unallocated sales' },
   { id: 'payments', icon: '$', label: 'Payment tracking' },
+  { id: 'tracking', icon: '✉', label: 'Document tracking' },
   { id: 'demurrage', icon: '⏱', label: 'Demurrage' },
   { id: 'volume', icon: '▤', label: 'Volume report' },
   { id: 'activity', icon: '☰', label: 'Activity log' },

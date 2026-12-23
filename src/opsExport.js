@@ -6,6 +6,7 @@
 // workbook (public/ops-workbook-template.xlsx): only the rows and the ranges that
 // depend on them are written here.
 import JSZip from 'jszip'
+import { clientKey } from './opsTracking.js'
 
 const TEMPLATE_URL = '/ops-workbook-template.xlsx'
 
@@ -59,8 +60,9 @@ function excelDate(ymd) {
 //   invoices — the saved invoices (payment terms and BL date start from them)
 //   issues   — the invoices issued (a proforma / commercial issued shows as "Pending Approval")
 //   invoiceTabs — [{ parcelId, model, issued }] from invoiceTabsForExport(): one invoice tab each
+//   docNumbers — { client key: DHL number(s) } from numbersByClient(): the document tracking tab
 //   payments — { parcelId: payment line } from paymentLines(): what ops typed on the payment tracking tab
-export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices = [], issues = [], invoiceTabs = [], payments = {} } = {}) {
+export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices = [], issues = [], invoiceTabs = [], payments = {}, docNumbers = {} } = {}) {
   const zip = await JSZip.loadAsync(templateData)
   const read = name => zip.file(name).async('string')
   const put = (name, text) => zip.file(name, text, { createFolders: false })
@@ -181,7 +183,7 @@ export async function buildWorkbookXlsx(shipment, rows, templateData, { invoices
     let r = 8
     clients.forEach(g => {
       out.push(`<row r="${r}" spans="2:4" ht="19">${cs(`B${r}`, S.name[0], String(g.name).toUpperCase())}${cs(`C${r}`, S.name[1], '#B/L')}${cs(`D${r}`, S.name[2], 'DHL')}</row>`)
-      out.push(`<row r="${r + 1}" spans="2:4" ht="160.5" customHeight="1"><c r="B${r + 1}" s="${S.body[0]}"/>${cs(`C${r + 1}`, S.body[1], g.refs.join('\n'))}<c r="D${r + 1}" s="${S.body[2]}"/></row>`)
+      out.push(`<row r="${r + 1}" spans="2:4" ht="160.5" customHeight="1"><c r="B${r + 1}" s="${S.body[0]}"/>${cs(`C${r + 1}`, S.body[1], g.refs.join('\n'))}${docNumbers[clientKey(g.name)] ? cs(`D${r + 1}`, S.body[1], docNumbers[clientKey(g.name)]) : `<c r="D${r + 1}" s="${S.body[2]}"/>`}</row>`)
       out.push(`<row r="${r + 2}" spans="2:4"><c r="D${r + 2}" s="${S.gap}"/></row>`)
       addrLast = r + 2
       r += 3

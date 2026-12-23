@@ -8,11 +8,13 @@ import OpsInvoiceSettings from './views/OpsInvoiceSettings.jsx'
 import OpsActivity from './views/OpsActivity.jsx'
 import OpsPayments from './views/OpsPayments.jsx'
 import OpsDemurrage from './views/OpsDemurrage.jsx'
+import OpsTracking from './views/OpsTracking.jsx'
 import OpsVolume from './views/OpsVolume.jsx'
 import styles from './views/Ops.module.css'
 import { opsLoadAll, breakdownRows } from '../cloudOps.js'
 import { paymentLines } from '../opsPayments.js'
 import { todayYMD, PAYMENT_TERMS } from '../opsInvoice.js'
+import { trackingGroups, trackingTotals, numbersByClient, PROBLEM } from '../opsTracking.js'
 import { opsSuggestions } from '../opsSuggest.js'
 import { PORT_NAMES } from './views/PortSelect.jsx'
 
@@ -35,12 +37,12 @@ function labelForProfile(p) {
 
 export default function Operations({ onLogout, role, onSwitchEnv }) {
   const readOnly = role === 'trader'
-  const [view, setView] = useState('shipments')   // 'shipments' | 'unallocated' | 'payments' | 'demurrage' | 'volume' | 'detail' | 'invoice' | 'activity' | 'invsettings'
+  const [view, setView] = useState('shipments')   // 'shipments' | 'unallocated' | 'payments' | 'tracking' | 'demurrage' | 'volume' | 'detail' | 'invoice' | 'activity' | 'invsettings'
   const [invoiceParcelId, setInvoiceParcelId] = useState(null)
   const [openId, setOpenId] = useState(null)
   const [target, setTarget] = useState('')        // shipment preselected on the allocation bar
   const [payVessel, setPayVessel] = useState('')  // vessel preselected on the payment tracking filter
-  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false, payments: [], paymentsReady: false, demurrage: [], demurrageReady: false, volumeHistory: [] })
+  const [data, setData] = useState({ shipments: [], parcels: [], sales: [], profiles: [], invoices: [], issues: [], presets: [], invoiceSettings: {}, invoicesReady: false, payments: [], paymentsReady: false, demurrage: [], demurrageReady: false, volumeHistory: [], tracking: [], trackingReady: false })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -61,7 +63,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
     return () => { active = false }
   }, [])
 
-  const { shipments, parcels, sales, profiles, invoices, issues, presets, invoiceSettings, invoicesReady, payments, paymentsReady, demurrage, demurrageReady } = data
+  const { shipments, parcels, sales, profiles, invoices, issues, presets, invoiceSettings, invoicesReady, payments, paymentsReady, demurrage, demurrageReady, tracking, trackingReady } = data
 
   const saleById = useMemo(() => {
     const m = {}; sales.forEach(s => { m[s.id] = s }); return m
@@ -86,6 +88,9 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
   // overdue count on the menu and the Payment Tracking sheet of the Excel export
   const payLines = useMemo(() => paymentLines(shipments, rowsByShipment, payments, invoices, todayYMD()), [shipments, rowsByShipment, payments, invoices])
   const payByParcel = useMemo(() => { const m = {}; payLines.forEach(l => { m[l.parcelId] = l }); return m }, [payLines])
+
+  // Envelopes DHL reports a problem with: the count on the menu
+  const docProblems = useMemo(() => trackingTotals(trackingGroups(shipments, rowsByShipment, tracking))[PROBLEM], [shipments, rowsByShipment, tracking])
 
   // What the typed fields offer: everything typed in them before (see opsSuggest.js)
   const suggest = useMemo(() => ({
@@ -128,7 +133,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
         role={role}
         env="ops"
         onSwitchEnv={onSwitchEnv}
-        badges={{ unallocated: unallocated.length, payments: payLines.filter(l => l.overdue).length }}
+        badges={{ unallocated: unallocated.length, payments: payLines.filter(l => l.overdue).length, tracking: docProblems }}
       />
       {/* the payment table has 11 columns: it gets a wider page than the other screens */}
       <main className={styles.main} style={view === 'payments' ? { maxWidth: 1560, paddingLeft: 28, paddingRight: 28 } : undefined}>
@@ -162,6 +167,7 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             issues={issues}
             invoiceCtx={{ parcels, saleById, presets, settings: invoiceSettings }}
             payByParcel={payByParcel}
+            docNumbers={numbersByClient(openShipmentRow.id, tracking)}
             suggest={suggest}
             readOnly={readOnly}
             onPayments={() => goPayments(openShipmentRow.id)}
@@ -198,6 +204,18 @@ export default function Operations({ onLogout, role, onSwitchEnv }) {
             invoices={invoices}
             ready={paymentsReady}
             initialVessel={payVessel}
+            readOnly={readOnly}
+            onOpenShipment={openShipment}
+            onChanged={reload}
+          />
+        )}
+        {view === 'tracking' && (
+          <OpsTracking
+            shipments={shipments}
+            rowsByShipment={rowsByShipment}
+            records={tracking}
+            payments={payments}
+            ready={trackingReady}
             readOnly={readOnly}
             onOpenShipment={openShipment}
             onChanged={reload}

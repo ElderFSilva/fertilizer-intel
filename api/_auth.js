@@ -59,3 +59,28 @@ export function rateLimited(userId) {
   arr.push(now); hits.set(userId, arr)
   return false
 }
+
+// Is the caller an operations or admin login? Asked to the database with the
+// caller's own token, so it is the same rule the Operations tables use.
+export async function userIsOps(req) {
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/fertintel_is_ops`, {
+      method: 'POST',
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: req.headers.authorization, 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    return r.ok && (await r.json()) === true
+  } catch { return false }
+}
+
+// Calls a database function that checks its own secret (document tracking).
+export async function callDb(name, args) {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  })
+  if (!r.ok) throw new Error(`${name} ${r.status} ${(await r.text()).slice(0, 200)}`)
+  const t = await r.text()
+  return t ? JSON.parse(t) : null
+}

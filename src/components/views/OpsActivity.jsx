@@ -93,6 +93,13 @@ function describe(e, ctx) {
     return `Demurrage of ${name}: ${parts.join(', ') || (e.op === 'INSERT' ? 'line added' : 'saved')}`
   }
 
+  if (e.tbl === 'ops_tracking') {
+    const name = `${row.client || '—'} on ${vesselOf(row.shipment_id)}`
+    if (e.op === 'INSERT') return `Added DHL number ${n.number} for ${name}`
+    if (e.op === 'DELETE') return `Removed DHL number ${o.number} of ${name}`
+    return `DHL number of ${name}: ${q(o.number)} → ${q(n.number)}`
+  }
+
   if (e.tbl === 'ops_settings') {
     const keys = Object.keys({ ...(o.value || {}), ...(n.value || {}) }).filter(k => changed(o.value, n.value, k))
     return `Changed the invoice settings${keys.length ? `: ${keys.join(', ').replace(/_/g, ' ')}` : ''}`
@@ -100,7 +107,7 @@ function describe(e, ctx) {
   return `${e.tbl} ${e.op.toLowerCase()}`
 }
 
-const AREA = { shipments: 'Shipment', shipment_parcels: 'Cargo', sales: 'Sale', ops_invoices: 'Invoice', ops_invoice_issues: 'Invoice issued', ops_settings: 'Settings', ops_payments: 'Payment', ops_demurrage: 'Demurrage' }
+const AREA = { shipments: 'Shipment', shipment_parcels: 'Cargo', sales: 'Sale', ops_invoices: 'Invoice', ops_invoice_issues: 'Invoice issued', ops_settings: 'Settings', ops_payments: 'Payment', ops_demurrage: 'Demurrage', ops_tracking: 'Documents' }
 
 function fmtWhen(ts) {
   const d = new Date(ts)
